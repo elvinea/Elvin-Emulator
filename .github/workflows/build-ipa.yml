@@ -7,7 +7,11 @@ on:
 concurrency: {group: build, cancel-in-progress: true}
 jobs:
   ipa:
-    runs-on: macos-latest
+    # Any one of these is enough. Asking for all three means whichever Mac frees up first does the job.
+    strategy:
+      fail-fast: false
+      matrix: {mac: [macos-15, macos-26, macos-15-intel]}
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     permissions: {contents: write}
     steps:
@@ -28,7 +32,7 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/ElvinEmulator.app Payload/
           zip -qry ElvinEmulator.ipa Payload && ls -la ElvinEmulator.ipa
       - uses: actions/upload-artifact@v4
-        with: {name: ElvinEmulator-unsigned-ipa, path: ElvinEmulator.ipa, if-no-files-found: error}
+        with: {name: "ElvinEmulator-unsigned-ipa-${{ matrix.mac }}", path: ElvinEmulator.ipa, if-no-files-found: error}
       - run: ./Tests/engine/run.sh | tail -1
       - run: node Tests/cheats/match.js | tail -1
       - name: Test on a simulated iPhone
@@ -51,4 +55,3 @@ jobs:
         run: |
           gh release view iphone -R ${{ github.repository }} > /dev/null 2>&1 || gh release create iphone -R ${{ github.repository }} --title "iPhone app" --notes "The latest tested iPhone build. Install ElvinEmulator.ipa with Sideloadly."
           gh release upload iphone ElvinEmulator.ipa --clobber -R ${{ github.repository }}
-# retry 2026-12-28 evening

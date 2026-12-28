@@ -1,0 +1,25 @@
+name: Retry when no Mac was free
+on:
+  workflow_run:
+    workflows: ["Build IPA"]
+    types: [completed]
+jobs:
+  retry:
+    # Up to 20 goes. A real build or test failure is never retried.
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 20
+    runs-on: ubuntu-latest
+    permissions: {actions: write}
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      RUN: "${{ github.event.workflow_run.id }}"
+      SHA: "${{ github.event.workflow_run.head_sha }}"
+    steps:
+      - run: |
+          R=repos/${{ github.repository }}
+          STARTED=$(gh api "$R/actions/runs/$RUN/jobs" --jq '[.jobs[] | select((.steps | length) > 0)] | length')
+          LATEST=$(gh api "$R/actions/workflows/build-ipa.yml/runs?per_page=1" --jq '.workflow_runs[0].id')
+          echo "jobs that got a Mac: $STARTED, newest run: $LATEST"
+          if [ "$STARTED" != 0 ]; then echo "A Mac picked it up, so this is a real result."; exit 0; fi
+          if [ "$LATEST" != "$RUN" ]; then echo "A newer build has replaced this one."; exit 0; fi
+          sleep 300
+          gh api -X POST "$R/actions/runs/$RUN/rerun"
