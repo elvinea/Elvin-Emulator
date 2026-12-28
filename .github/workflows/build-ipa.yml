@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: ElvinEmulator-unsigned-ipa, path: ElvinEmulator.ipa, if-no-files-found: error}
   test:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     permissions: {contents: write}
     timeout-minutes: 45
     steps:
@@ -41,7 +41,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/emu-shots
-          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[56] \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
           xcodebuild -project ElvinEmulator.xcodeproj -scheme ElvinEmulator -destination "id=$DEV" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO test 2>&1 | tee /tmp/emu-shots/test.log \
             | grep -E "error:|Test Case.*(passed|failed)|TEST|\*\*|XCTAssert"
