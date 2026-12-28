@@ -112,7 +112,7 @@ class AppTest {
     }
     private fun await(m: SemanticsMatcher) { ui.waitUntil(15000) { ui.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() } }
     private fun tap(t: String) { await(hasText(t)); ui.onNodeWithText(t).performClick() }
-    private fun touch(s: ActivityScenario<MainActivity>, k: Key, hold: Long = 60): Int {
+    private fun touch(s: ActivityScenario<MainActivity>, k: Key, hold: Long = 200): Int {
         var x = 0f; var y = 0f; var seen = 0; lateinit var v: PadView
         fun find(g: android.view.View): PadView? = g as? PadView ?: (g as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).firstNotNullOfOrNull { find(p.getChildAt(it)) } }
         s.onActivity { a -> v = find(a.window.decorView)!!; val b = v.pad.keys[k]!!; val d = a.resources.displayMetrics.density; val o = IntArray(2); v.getLocationOnScreen(o); x = o[0] + b.cx * d; y = o[1] + b.cy * d }
@@ -139,7 +139,8 @@ class AppTest {
         tap("Give me any item"); await(hasText("Master Ball")); shot("08-items"); tap("Master Ball")
         await(hasText("PC slot 1: Master Ball x99")); shot("09-added")
         ui.onNodeWithContentDescription("Back").performClick(); await(hasText("2 on"))
-        ui.onNodeWithTag("load-1").performClick(); SystemClock.sleep(800); assertEquals(Key.A.mask, touch(s, Key.A))
+        ui.onNodeWithTag("load-1").performClick()
+        ui.waitUntil(8000) { ui.onAllNodes(hasText("Keep playing")).fetchSemanticsNodes().isEmpty() }; shot("13-after-load"); assertEquals(Key.A.mask, touch(s, Key.A))
         touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         tap("Back to games"); await(hasContentDescription("More for Kanto Demo")); shot("10-games-after")
         assertTrue(Game("Kanto Demo.gba").auto.exists)
