@@ -119,7 +119,7 @@ struct PadLayout {
 
 /// The on-screen buttons. One UIKit view so several fingers and sliding between buttons work properly.
 final class PadView: UIView {
-    var layout = PadLayout(size: CGSize(width: 390, height: 844), insets: .zero, isGBA: true)
+    var layout = PadLayout(size: CGSize(width: 390, height: 844), insets: .zero, isGBA: true) { didSet { if layout.keys != oldValue.keys || accessibilityElements == nil { describe() } } }
     var onKeys: ((UInt32) -> Void)?
     var onMenu: (() -> Void)?
     var onFast: ((Bool) -> Void)?
@@ -218,18 +218,31 @@ final class PadView: UIView {
         }
     }
 
-    // VoiceOver and UI tests see each button on its own.
-    override var accessibilityElements: [Any]? {
-        get {
-            layout.keys.sorted { $0.key.rawValue < $1.key.rawValue }.map { k, r in
-                let e = UIAccessibilityElement(accessibilityContainer: self)
-                e.accessibilityLabel = k.spoken; e.accessibilityIdentifier = "pad-" + k.rawValue
-                e.accessibilityTraits = k == .dpad ? .allowsDirectInteraction : .button
-                e.accessibilityFrameInContainerSpace = r
-                return e
-            }
+    // VoiceOver and UI tests see each button on its own. The view has to hold on to the elements, or iOS drops them.
+    private func describe() {
+        isAccessibilityElement = false
+        accessibilityElements = layout.keys.sorted { $0.key.rawValue < $1.key.rawValue }.map { k, r in
+            let e = PadElement(accessibilityContainer: self)
+            e.accessibilityLabel = k.spoken; e.accessibilityIdentifier = "pad-" + k.rawValue
+            e.accessibilityTraits = .button
+            e.accessibilityFrameInContainerSpace = r
+            e.press = { [weak self] in self?.tap(k) }
+            return e
         }
-        set {}
+    }
+    private func tap(_ k: PadKey) {
+        switch k {
+        case .menu: release(); onMenu?()
+        case .fast: fastOn.toggle(); onFast?(fastOn)
+        default:
+            guard k.mask != 0 else { return }
+            onKeys?(k.mask)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self.map { $0.onKeys?($0.held) } }
+        }
+    }
+    private final class PadElement: UIAccessibilityElement {
+        var press: (() -> Void)?
+        override func accessibilityActivate() -> Bool { press?(); return true }
     }
 }
 

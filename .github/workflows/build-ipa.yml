@@ -8,7 +8,8 @@ concurrency: {group: build, cancel-in-progress: true}
 jobs:
   ipa:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -28,16 +29,8 @@ jobs:
           zip -qry ElvinEmulator.ipa Payload && ls -la ElvinEmulator.ipa
       - uses: actions/upload-artifact@v4
         with: {name: ElvinEmulator-unsigned-ipa, path: ElvinEmulator.ipa, if-no-files-found: error}
-  test:
-    runs-on: macos-latest
-    permissions: {contents: write}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
       - run: ./Tests/engine/run.sh | tail -1
       - run: node Tests/cheats/match.js | tail -1
-      - run: brew install xcodegen
-      - run: xcodegen generate
       - name: Test on a simulated iPhone
         run: |
           set -o pipefail
@@ -53,3 +46,8 @@ jobs:
           git init -q -b screenshots && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Screens from ${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
+      - name: Publish the download link
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh release view iphone -R ${{ github.repository }} > /dev/null 2>&1 || gh release create iphone -R ${{ github.repository }} --title "iPhone app" --notes "The latest tested iPhone build. Install ElvinEmulator.ipa with Sideloadly."
+          gh release upload iphone ElvinEmulator.ipa --clobber -R ${{ github.repository }}

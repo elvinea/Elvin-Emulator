@@ -8,8 +8,8 @@ A Game Boy Advance, Game Boy and Game Boy Color emulator for iPhone and Android 
 Open [ElvinEmulator.apk](https://github.com/elvinea/Elvin-Emulator/releases/download/android/ElvinEmulator.apk) on the phone and allow the install when asked. New builds install over the old one and keep your games and saves. Uninstalling deletes them.
 
 ## Install on iPhone
-1. Actions tab > latest green **Build IPA** run > download **ElvinEmulator-unsigned-ipa** and unzip it.
-2. Install the `.ipa` with Sideloadly.
+1. Download [ElvinEmulator.ipa](https://github.com/elvinea/Elvin-Emulator/releases/download/iphone/ElvinEmulator.ipa) on your PC.
+2. Install it with Sideloadly.
 
 ## Copy your games
 1. Upload `.zip`, `.gba`, `.gb` or `.gbc` files to a private repo of yours. `.sav` and mGBA `.cheats` files with the same name as the game are copied too, unless the phone already has its own.

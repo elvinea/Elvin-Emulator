@@ -3,11 +3,14 @@ import XCTest
 final class WalkthroughTests: XCTestCase {
     let app = XCUIApplication()
     override func setUp() { continueAfterFailure = false; app.launchArguments = ["-demo"]; XCUIDevice.shared.orientation = .portrait }
+    override func tearDown() {
+        if let r = testRun, r.failureCount > 0 { shot("99-failed"); try? app.debugDescription.write(toFile: "/tmp/emu-shots/screen.txt", atomically: true, encoding: .utf8) }
+    }
     private func shot(_ n: String) {
         sleep(1)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/emu-shots/\(n).png"))
     }
-    private func tap(_ e: XCUIElement, _ line: UInt = #line) { XCTAssertTrue(e.waitForExistence(timeout: 12), "missing \(e)", line: line); e.tap() }
+    private func tap(_ e: XCUIElement, _ line: UInt = #line) { if !e.waitForExistence(timeout: 12) { XCTFail("missing \(e)", line: line) }; e.tap() }
 
     func testWalkthrough() {
         app.launch()
