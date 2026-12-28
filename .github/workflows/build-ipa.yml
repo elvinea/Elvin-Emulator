@@ -28,7 +28,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: ElvinEmulator-unsigned-ipa, path: ElvinEmulator.ipa, if-no-files-found: error}
   test:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     permissions: {contents: write}
     timeout-minutes: 45
     steps:
