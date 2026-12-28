@@ -36,7 +36,7 @@ final class Emulator {
     /// Stops the game and closes the save file. Call once when leaving.
     func close() {
         audio.stop()
-        watchers.forEach(NotificationCenter.default.removeObserver)
+        watchers.forEach { NotificationCenter.default.removeObserver($0) }
         watchers = []
         gate.lock()
         stopped = true

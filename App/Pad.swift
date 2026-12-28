@@ -267,7 +267,7 @@ final class Controllers: ObservableObject {
         hook()
     }
     func stop() {
-        watchers.forEach(NotificationCenter.default.removeObserver); watchers = []
+        watchers.forEach { NotificationCenter.default.removeObserver($0) }; watchers = []
         for c in GCController.controllers() { c.extendedGamepad?.valueChangedHandler = nil; c.extendedGamepad?.buttonMenu.pressedChangedHandler = nil }
     }
     private func hook() {

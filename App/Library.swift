@@ -62,7 +62,7 @@ struct Rom {
         guard raw.starts(with: [0x50, 0x4B, 3, 4]) else { return try Rom(raw, name: game.file) }
         var size = 0
         var name = [CChar](repeating: 0, count: 512)
-        let p = raw.withUnsafeBytes { emu_unzip_rom($0.baseAddress!, raw.count, &size, &name, name.count) }
+        let p = raw.withUnsafeBytes { emu_unzip_rom($0.baseAddress!, raw.count, &size, &name, 512) }
         guard let p else { throw Problem.notInZip }
         defer { emu_free(p) }
         return try Rom(Data(bytes: p, count: size), name: game.file)
