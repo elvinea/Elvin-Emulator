@@ -51,3 +51,4 @@ jobs:
         run: |
           gh release view iphone -R ${{ github.repository }} > /dev/null 2>&1 || gh release create iphone -R ${{ github.repository }} --title "iPhone app" --notes "The latest tested iPhone build. Install ElvinEmulator.ipa with Sideloadly."
           gh release upload iphone ElvinEmulator.ipa --clobber -R ${{ github.repository }}
+# retry 2026-12-28 evening
