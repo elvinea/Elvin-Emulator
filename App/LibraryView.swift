@@ -25,13 +25,13 @@ struct LibraryView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { showRepo = true } label: { Label("Copy from my repo", systemImage: "arrow.down.circle") }
+                        Button { showRepo = true } label: { Label("Copy from a repo", systemImage: "arrow.down.circle") }
                         Button { picking = true } label: { Label("Add from Files", systemImage: "folder") }
                     } label: { Image(systemName: "plus") }.accessibilityLabel("Add games")
                 }
             }
         }
-        .sheet(isPresented: $showRepo) { RepoView() }
+        .sheet(isPresented: $showRepo) { ReposView() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $cheatsFor) { l in CheatsView(list: CheatList(game: l.game, rom: l.rom)) }
         .fullScreenCover(item: $playing, onDismiss: library.refresh) { l in PlayerView(launch: l) }
@@ -68,9 +68,9 @@ struct LibraryView: View {
     private var empty: some View {
         VStack(spacing: 14) {
             Text("No games yet").font(.title2.bold())
-            Text("Copy them from your GitHub repo, or pick files already on this iPhone.")
+            Text("Copy them from a GitHub repo, or pick files already on this iPhone.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button { showRepo = true } label: { Text("Copy from my repo").frame(maxWidth: 260).padding(.vertical, 6) }.buttonStyle(.borderedProminent)
+            Button { showRepo = true } label: { Text("Copy from a repo").frame(maxWidth: 260).padding(.vertical, 6) }.buttonStyle(.borderedProminent)
             Button("Add from Files") { picking = true }.padding(.top, 2)
         }
         .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -108,60 +108,97 @@ private struct Tile: View {
     }
 }
 
-struct RepoView: View {
-    @EnvironmentObject private var library: Library
+/// The repos you've added. Everything copied from them stays on the phone, whatever happens to the repo later.
+struct ReposView: View {
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var sync = RepoSync()
-    @AppStorage(Pref.owner) private var owner = "elvinea"
-    @AppStorage(Pref.repo) private var name = "gba-roms"
+    @State private var repos = SavedRepo.all()
+    @State private var link = ""
     @State private var key = ""
-    @State private var savedKey = ""
-    @State private var editing = false
-
-    private var repo: GameRepo { GameRepo(owner: owner.trimmingCharacters(in: .whitespaces), name: name.trimmingCharacters(in: .whitespaces), token: savedKey) }
+    @State private var problem: String?
+    @State private var path: [SavedRepo] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
-                if let e = sync.error { Section { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
-                if let l = sync.listing {
-                    if l.isPublic {
-                        Section { Label("This repo is public, so anyone can download what's in it. Make it private in the repo's settings on GitHub.", systemImage: "lock.open").foregroundStyle(.orange) }
-                    }
-                    files(l)
-                } else if sync.busy {
-                    Section { HStack(spacing: 12) { ProgressView(); Text("Looking in \(name)…") } }
+                if !repos.isEmpty {
+                    Section {
+                        ForEach(repos) { r in
+                            NavigationLink(value: r) {
+                                VStack(alignment: .leading, spacing: 2) { Text(r.name); Text(r.owner).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .onDelete { i in
+                            i.forEach { KeyStore.write("", for: repos[$0].id) }
+                            repos.remove(atOffsets: i); SavedRepo.store(repos)
+                        }
+                    } header: { Text("Your repos") } footer: { Text("Swipe left to take a repo off this list. Games you've copied stay.") }
                 }
                 Section {
-                    if editing || savedKey.isEmpty {
-                        TextField("GitHub user name", text: $owner).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("Repo name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Access key (needed for a private repo)", text: $key)
-                        Button(sync.listing == nil ? "Connect" : "Save and check again") { connect() }.disabled(sync.busy)
-                    } else {
-                        LabeledContent("Repo", value: "\(owner)/\(name)")
-                        Button("Change repo or key") { editing = true }
-                        Button("Forget the key", role: .destructive) { KeyStore.write(""); savedKey = ""; key = ""; sync.listing = nil }
-                    }
-                } header: { Text("Your repo") } footer: {
-                    if editing || savedKey.isEmpty {
-                        Text("Make a key on GitHub: Settings, Developer settings, Fine-grained tokens. Choose only this repo and give it Contents: Read-only. It's kept in this iPhone's Keychain.")
-                    }
+                    TextField("Repo link, or owner/name", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).accessibilityIdentifier("repo-link")
+                    SecureField("Access key, if it's private", text: $key).accessibilityIdentifier("repo-key")
+                    Button("Add repo") { add() }.disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if let problem { Text(problem).font(.subheadline).foregroundStyle(.red) }
+                } header: { Text("Add a repo") } footer: {
+                    Text("Games are copied onto this iPhone, so you can delete the repo afterwards and they'll still play.\n\nFor a private repo, make a key on GitHub: Settings, Developer settings, Fine-grained tokens. Choose only that repo, with Contents: Read-only. It's kept in this iPhone's Keychain.")
                 }
             }
-            .navigationTitle("My repo").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(sync.copying != nil) }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { Task { await sync.check(repo) } } label: { Image(systemName: "arrow.clockwise") }.disabled(sync.busy).accessibilityLabel("Check again")
+            .navigationTitle("Repos").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: SavedRepo.self) { RepoFilesView(repo: $0) }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func add() {
+        guard let r = SavedRepo(link) else { problem = "That doesn't look like a GitHub repo. Try something like github.com/name/games."; return }
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !k.isEmpty, !KeyStore.write(k, for: r.id) { problem = "The key couldn't be stored in the Keychain, so the repo wasn't added."; return }
+        if !repos.contains(where: { $0.id == r.id }) { repos.append(r); SavedRepo.store(repos) }
+        link = ""; key = ""; problem = nil
+        path = [r]
+    }
+}
+
+struct RepoFilesView: View {
+    let repo: SavedRepo
+    @EnvironmentObject private var library: Library
+    @StateObject private var sync = RepoSync()
+    @State private var key = ""
+    @State private var hasKey = false
+
+    private var name: String { repo.name }
+    private var remote: GameRepo { GameRepo(owner: repo.owner, name: repo.name, token: KeyStore.read(repo.id)) }
+
+    var body: some View {
+        List {
+            if let e = sync.error { Section { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } footer: { Text("Games already copied to this iPhone aren't affected.") } }
+            if let l = sync.listing {
+                if l.isPublic {
+                    Section { Label("This repo is public, so anyone can download what's in it. If these are your games, make it private on GitHub and add an access key here.", systemImage: "lock.open").foregroundStyle(.orange) }
                 }
+                files(l)
+            } else if sync.busy {
+                Section { HStack(spacing: 12) { ProgressView(); Text("Looking in \(name)…") } }
             }
-            .interactiveDismissDisabled(sync.copying != nil)
-            .task {
-                savedKey = KeyStore.read()
-                if !savedKey.isEmpty { await sync.check(repo) }
+            Section {
+                SecureField(hasKey ? "Paste a new key to replace it" : "Access key, if it's private", text: $key)
+                Button("Save key and check again") {
+                    let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !KeyStore.write(k, for: repo.id) { sync.error = "The key couldn't be stored in the Keychain."; return }
+                    key = ""; hasKey = true
+                    Task { await sync.check(remote) }
+                }.disabled(sync.busy || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if hasKey { Button("Forget the key", role: .destructive) { KeyStore.write("", for: repo.id); hasKey = false } }
+            } header: { Text("Access key") } footer: { if hasKey { Text("A key is saved for this repo.") } }
+        }
+        .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(sync.copying != nil)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await sync.check(remote) } } label: { Image(systemName: "arrow.clockwise") }.disabled(sync.busy).accessibilityLabel("Check again")
             }
         }
+        .interactiveDismissDisabled(sync.copying != nil)
+        .task { hasKey = !KeyStore.read(repo.id).isEmpty; if sync.listing == nil { await sync.check(remote) } }
     }
 
     @ViewBuilder private func files(_ l: RepoListing) -> some View {
@@ -169,7 +206,7 @@ struct RepoView: View {
         Section {
             if l.files.isEmpty { Text("There are no games in this repo yet. It looks for .gba, .gb, .gbc and .zip files, plus .sav and .cheats.").foregroundStyle(.secondary) }
             if !waiting.isEmpty {
-                Button { Task { await sync.copy(waiting, from: repo, into: library) } } label: {
+                Button { Task { await sync.copy(waiting, from: remote, into: library) } } label: {
                     HStack {
                         Text(waiting.count == 1 ? "Copy 1 new file" : "Copy \(waiting.count) new files").fontWeight(.semibold)
                         Spacer()
@@ -188,19 +225,13 @@ struct RepoView: View {
                         switch sync.status(f) {
                         case .here: Image(systemName: "checkmark").foregroundStyle(.green).accessibilityLabel("On this iPhone")
                         case .new, .changed:
-                            Button(sync.status(f) == .new ? "Copy" : "Update") { Task { await sync.copy([f], from: repo, into: library) } }
+                            Button(sync.status(f) == .new ? "Copy" : "Update") { Task { await sync.copy([f], from: remote, into: library) } }
                                 .buttonStyle(.bordered).buttonBorderShape(.capsule).disabled(sync.busy)
                         }
                     }
                 }
             }
         } header: { Text("Games in \(name)") } footer: { if l.truncated { Text("This repo is too big for GitHub to list in full, so some files are missing here.") } }
-    }
-
-    private func connect() {
-        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !k.isEmpty { savedKey = k; if !KeyStore.write(k) { sync.error = "The key works for now but couldn't be stored, so you'll need to paste it again next time." }; key = "" }
-        Task { await sync.check(repo); if sync.error == nil { editing = false } }
     }
 }
 

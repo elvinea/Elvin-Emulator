@@ -29,7 +29,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["pad-menu"].waitForExistence(timeout: 8)); app.buttons["pad-menu"].tap()
         app.swipeUp(); tap(app.buttons["Back to games"])
         XCTAssertTrue(app.navigationBars["Games"].waitForExistence(timeout: 8)); shot("09-games-after")
-        tap(app.buttons["Add games"]); tap(app.buttons["Copy from my repo"]); shot("10-repo")
+        tap(app.buttons["Add games"]); tap(app.buttons["Copy from a repo"]); shot("10-repos")
         tap(app.buttons["Done"])
         tap(app.buttons["Settings"]); shot("11-settings"); tap(app.buttons["Done"])
         XCUIDevice.shared.press(.home); sleep(1); app.activate()

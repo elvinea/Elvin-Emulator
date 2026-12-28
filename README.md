@@ -1,6 +1,6 @@
 # Elvin Emulator
 
-A Game Boy Advance, Game Boy and Game Boy Color emulator for iPhone. It copies games from your own private GitHub repo and has the cheats built in. The engine is [mGBA](https://github.com/mgba-emu/mgba) 0.10.5.
+A Game Boy Advance, Game Boy and Game Boy Color emulator for iPhone. It copies games from any GitHub repo you add in the app and has the cheats built in. The engine is [mGBA](https://github.com/mgba-emu/mgba) 0.10.5.
 
 **No games live in this repo.** Keep them in a separate private repo, and only use games you own.
 
@@ -9,9 +9,11 @@ A Game Boy Advance, Game Boy and Game Boy Color emulator for iPhone. It copies g
 2. Install the `.ipa` with Sideloadly.
 
 ## Copy your games
-1. Upload `.zip`, `.gba`, `.gb` or `.gbc` files to your private games repo. `.sav` and mGBA `.cheats` files with the same name as the game are copied too, unless the phone already has its own.
-2. On GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens. Choose only the games repo, with **Contents: Read-only**.
-3. In the app: **+** > **Copy from my repo**, paste the key, **Connect**.
+1. Upload `.zip`, `.gba`, `.gb` or `.gbc` files to a private repo of yours. `.sav` and mGBA `.cheats` files with the same name as the game are copied too, unless the phone already has its own.
+2. On GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens. Choose only that repo, with **Contents: Read-only**.
+3. In the app: **+** > **Copy from a repo**, paste the repo link and the key, **Add repo**.
+
+No repo is built into the app. Games are copied onto the phone, so they keep working if you delete the repo later.
 
 ## Controllers
 A and B match, X is also B, Y is Start, View/Options is Select, L and R match, and holding the right trigger fast-forwards. The Menu button opens the game menu.

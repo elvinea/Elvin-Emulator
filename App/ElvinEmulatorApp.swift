@@ -13,7 +13,6 @@ struct ElvinEmulatorApp: App {
 
 /// Settings shared between screens. Plain UserDefaults keys so @AppStorage can use them.
 enum Pref {
-    static let owner = "repoOwner", repo = "repoName"
     static let sound = "soundOn", silent = "soundInSilentMode", haptics = "haptics"
     static let padOpacity = "padOpacity", smooth = "smoothPicture", fastSpeed = "fastSpeed"
     static func bool(_ k: String, _ d: Bool) -> Bool { UserDefaults.standard.object(forKey: k) as? Bool ?? d }

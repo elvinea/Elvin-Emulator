@@ -15,9 +15,9 @@ enum RepoError: LocalizedError, Equatable {
     case notSetUp, badToken, notFound(Bool), rateLimited, empty, damaged(String), http(Int), offline
     var errorDescription: String? {
         switch self {
-        case .notSetUp: return "Add your GitHub user name and repo name first."
+        case .notSetUp: return "Add a repo first."
         case .badToken: return "GitHub didn't accept the access key. It may have expired, so make a new one and paste it in."
-        case .notFound(let hasKey): return hasKey ? "Repo not found. Check the name, and that your access key covers this repo." : "Repo not found. If it's private, add an access key below."
+        case .notFound(let hasKey): return hasKey ? "This repo can't be found. It may have been deleted or renamed, or your access key doesn't cover it." : "This repo can't be found. It may be private or deleted. If it's private, add an access key below."
         case .rateLimited: return "GitHub is asking the app to slow down. Try again in a little while."
         case .empty: return "The repo is empty. Upload your games to it, then try again."
         case .damaged(let n): return "\(n) didn't arrive in one piece. Try again."
@@ -25,6 +25,30 @@ enum RepoError: LocalizedError, Equatable {
         case .offline: return "Couldn't reach GitHub. Check your connection."
         }
     }
+}
+
+/// A repo you've added in the app. None are built in.
+struct SavedRepo: Codable, Identifiable, Hashable {
+    let owner: String, name: String
+    var id: String { (owner + "/" + name).lowercased() }
+
+    /// Reads whatever you'd naturally paste: a link to the repo or any page in it, a clone address, or owner/name.
+    init?(_ text: String) {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = t.range(of: #"^(https?://)?([^/@\s]*@)?(www\.)?github\.com/|^(ssh://)?git@github\.com[:/]"#, options: [.regularExpression, .caseInsensitive]) { t.removeSubrange(r) }
+        else if t.contains("://") || t.contains("@") { return nil }
+        t = String(t.prefix { $0 != "?" && $0 != "#" })
+        let parts = t.split(separator: "/").map(String.init)
+        guard parts.count >= 2 else { return nil }
+        var n = parts[1]
+        if n.lowercased().hasSuffix(".git") { n.removeLast(4) }
+        guard parts[0].range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil,
+              n.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil, n != ".", n != ".." else { return nil }
+        owner = parts[0]; name = n
+    }
+
+    static func all() -> [SavedRepo] { (UserDefaults.standard.data(forKey: "repos")).flatMap { try? JSONDecoder().decode([SavedRepo].self, from: $0) } ?? [] }
+    static func store(_ r: [SavedRepo]) { UserDefaults.standard.set(try? JSONEncoder().encode(r), forKey: "repos") }
 }
 
 struct GameRepo {
@@ -90,19 +114,19 @@ struct GameRepo {
     }
 }
 
-/// The access key lives in the iPhone's Keychain, never in the app's files.
+/// Access keys live in the iPhone's Keychain, one per repo, never in the app's files.
 enum KeyStore {
-    private static let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "elvin-emulator", kSecAttrAccount as String: "github"]
-    static func read() -> String {
+    private static func q(_ repo: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "elvin-emulator", kSecAttrAccount as String: repo] }
+    static func read(_ repo: String) -> String {
         var out: CFTypeRef?
-        let ask = q.merging([kSecReturnData as String: true]) { $1 }
+        let ask = q(repo).merging([kSecReturnData as String: true]) { $1 }
         guard SecItemCopyMatching(ask as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return "" }
         return String(decoding: d, as: UTF8.self)
     }
-    @discardableResult static func write(_ s: String) -> Bool {
-        SecItemDelete(q as CFDictionary)
+    @discardableResult static func write(_ s: String, for repo: String) -> Bool {
+        SecItemDelete(q(repo) as CFDictionary)
         if s.isEmpty { return true }
-        let add = q.merging([kSecValueData as String: Data(s.utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 }
+        let add = q(repo).merging([kSecValueData as String: Data(s.utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 }
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 }

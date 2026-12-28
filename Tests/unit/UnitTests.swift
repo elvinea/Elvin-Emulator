@@ -60,6 +60,24 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 51, y: 51), in: r), 0)
     }
 
+    func testRepoLinks() {
+        for t in ["https://github.com/me/my-games", "github.com/me/my-games.git", " me/my-games ", "https://www.github.com/me/my-games/tree/main/gba?x=1", "git@github.com:me/my-games.git", "ssh://git@github.com/me/my-games.git", "https://github.com/me/my-games/#readme", "ME/My-Games"] {
+            XCTAssertEqual(SavedRepo(t)?.id, "me/my-games", t)
+        }
+        for t in ["", "me", "https://example.com/me/games", "https://github.com/me", "me/..", "a b/c", "x@y.com/z", "https://github.com.evil.com/me/games"] { XCTAssertNil(SavedRepo(t), t) }
+    }
+
+    /// Games must keep working after the repo has gone.
+    @MainActor func testRepoDeletedLater() async {
+        let g = put("Stays.gba")
+        let cfg = URLSessionConfiguration.ephemeral; cfg.protocolClasses = [FakeGitHub.self]
+        FakeGitHub.answer = { _ in (404, Data()) }
+        let sync = RepoSync()
+        await sync.check(GameRepo(owner: "me", name: "gone", token: "", session: URLSession(configuration: cfg)))
+        XCTAssertNotNil(sync.error); XCTAssertNil(sync.listing)
+        XCTAssertTrue(Library().games.contains(g)); XCTAssertNoThrow(try Rom.load(g))
+    }
+
     func testRepoList() throws {
         // `printf hello | git hash-object --stdin`
         XCTAssertEqual(GameRepo.blobSHA(Data("hello".utf8)), "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0")
