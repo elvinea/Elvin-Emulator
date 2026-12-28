@@ -13,3 +13,8 @@ open(sys.argv[1],'wb').write(b)
 P
 "$B/check" Tests/engine/testrom.gba "$B/GBA.txt"
 "$B/check" "$B/gb.gb" "$B/GB.txt"
+# The Android app runs the same JavaScript in QuickJS, so its answers must match exactly.
+node Tests/cheats/quickjs.js "$B"
+clang -w -O1 -D_GNU_SOURCE -ICore/bridge Tests/cheats/quickjs.c Core/bridge/CheatJS.c Core/quickjs/*.c -o "$B/qjs" -lm -lpthread
+"$B/qjs" "$B/calls.txt" > "$B/qjs.txt"
+cmp "$B/node.txt" "$B/qjs.txt" && echo "QuickJS and Node agree on every call"

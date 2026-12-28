@@ -1,10 +1,13 @@
 # Elvin Emulator
 
-A Game Boy Advance, Game Boy and Game Boy Color emulator for iPhone. It copies games from any GitHub repo you add in the app and has the cheats built in. The engine is [mGBA](https://github.com/mgba-emu/mgba) 0.10.5.
+A Game Boy Advance, Game Boy and Game Boy Color emulator for iPhone and Android phones. It copies games from any GitHub repo you add in the app and has the cheats built in. The engine is [mGBA](https://github.com/mgba-emu/mgba) 0.10.5.
 
 **No games live in this repo.** Keep them in a separate private repo, and only use games you own.
 
-## Install
+## Install on Android
+Open [ElvinEmulator.apk](https://github.com/elvinea/Elvin-Emulator/releases/download/android/ElvinEmulator.apk) on the phone and allow the install when asked. New builds install over the old one and keep your games and saves. Uninstalling deletes them.
+
+## Install on iPhone
 1. Actions tab > latest green **Build IPA** run > download **ElvinEmulator-unsigned-ipa** and unzip it.
 2. Install the `.ipa` with Sideloadly.
 
@@ -21,9 +24,11 @@ A and B match, X is also B, Y is Start, View/Options is Select, L and R match, a
 ## What's where
 | Folder | What it is |
 |---|---|
-| `App` | The SwiftUI app |
+| `App` | The iPhone app (SwiftUI) |
+| `Android` | The Android app (Kotlin, Compose) |
 | `App/Resources` | Cheat library and its code |
-| `Core/bridge` | The small C layer between the app and mGBA |
+| `Core/bridge` | The small C layer between the apps and mGBA |
+| `Core/quickjs` | [quickjs-ng](https://github.com/quickjs-ng/quickjs) 0.9.0, runs the cheat library on Android (MIT) |
 | `Core/mgba` | mGBA source, unchanged and trimmed to what's needed (MPL 2.0) |
 | `Tests/engine/run.sh` | Engine checks, using a tiny original test program |
 | `Tests/cheats/run.sh` | Loads every bundled cheat into the engine |

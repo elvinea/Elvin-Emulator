@@ -1,0 +1,89 @@
+package com.elvinea.emulator
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
+class Cheat(val name: String, val group: String, val help: String, val json: JSONObject)
+/** One entry in the game's mGBA .cheats file. */
+data class CheatSet(val name: String, val on: Boolean, val type: String, val lines: List<String>) {
+    fun json() = JSONObject().put("n", name).put("on", on).put("t", type).put("l", JSONArray(lines))
+    companion object { fun from(o: JSONObject) = CheatSet(o.getString("n"), o.getBoolean("on"), o.optString("t"), o.getJSONArray("l").let { a -> (0 until a.length()).map(a::getString) }) }
+}
+class Named(val id: Int, val name: String)
+class CheatMatch(val kind: String, val note: String, val cheats: List<Cheat>, val items: List<Named>, val species: List<Named>, val itemMax: Int, val wildLevel: Boolean, val wildHelp: String)
+
+/** The cheat library. It's the same JavaScript as the iPhone app and desktop cheat loader, so all three write identical files. */
+object CheatEngine {
+    private var ready = false
+    @Synchronized fun start(c: Context) {
+        if (ready) return
+        fun a(n: String) = c.assets.open(n).use { it.readBytes() }
+        ready = Native.jsStart(a("cheatlib.js"), a("cheatapp.js"), a("cheats.json"))
+    }
+    @Synchronized private fun call(f: String, vararg a: Any): String? = Native.jsCall(f.toByteArray(), JSONArray(a.toList()).toString().toByteArray())?.let { String(it) }
+    private fun text(s: List<CheatSet>) = JSONArray(s.map { it.json() }).toString()
+    private fun sets(a: JSONArray) = (0 until a.length()).map { CheatSet.from(a.getJSONObject(it)) }
+
+    fun match(rom: Rom): CheatMatch? {
+        val info = JSONObject(rom.info as Map<*, *>)
+        val at = JSONArray(call("probes", info.toString()) ?: "[]")
+        info.put("probe", JSONArray((0 until at.length()).map { rom.half(at.getInt(it)) }))
+        val o = JSONObject(call("match", info.toString()) ?: return null)
+        fun named(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { Named(it.getInt(0), it.getString(1)) } } }
+        val cs = o.getJSONArray("cheats")
+        return CheatMatch(o.getString("kind"), o.getString("note"), (0 until cs.length()).map { i -> cs.getJSONObject(i).let { Cheat(it.getString("n"), it.getString("c"), it.optString("d"), it) } },
+            named("items"), named("species"), o.getInt("itemMax"), o.getBoolean("wildLevel"), o.getString("wildHelp"))
+    }
+    fun parse(t: String, sys: String): List<CheatSet>? = try { call("parse", t, sys)?.let { sets(JSONArray(it)) } } catch (e: Exception) { null }
+    fun write(s: List<CheatSet>): String? = if (s.isEmpty()) "" else call("write", text(s))
+    fun toggle(s: List<CheatSet>, c: Cheat, sys: String): List<CheatSet> = call("toggle", text(s), c.json.toString(), sys)?.let { sets(JSONArray(it)) } ?: s
+
+    class Added(val sets: List<CheatSet>?, val error: String?)
+    private fun added(r: String?): Added {
+        val o = r?.let { JSONTokener(it).nextValue() as? JSONObject } ?: return Added(null, "That couldn't be added.")
+        return if (o.has("sets")) Added(sets(o.getJSONArray("sets")), null) else Added(null, o.optString("error"))
+    }
+    fun addOwn(s: List<CheatSet>, name: String, code: String, sys: String) = added(call("addOwn", text(s), name, code, sys))
+    fun addItem(s: List<CheatSet>, rom: Rom, i: Named, qty: Int) = added(call("addItem", text(s), JSONObject(rom.info as Map<*, *>).toString(), i.id, i.name, qty))
+    fun addWild(s: List<CheatSet>, rom: Rom, m: Named, level: Int) = added(call("addWild", text(s), JSONObject(rom.info as Map<*, *>).toString(), m.id, m.name, level))
+}
+
+/** The cheats for one game. Every change is saved to its .cheats file straight away. */
+class CheatList(val game: Game, val rom: Rom) {
+    var sets by mutableStateOf(emptyList<CheatSet>()); private set
+    var match by mutableStateOf<CheatMatch?>(null)
+    var error by mutableStateOf<String?>(null)
+    var changed: ((String) -> Unit)? = null
+    /** False if an existing file couldn't be read, so it is never overwritten by accident. */
+    private var safeToSave = true
+
+    init {
+        if (game.cheatFile.exists()) {
+            val s = try { CheatEngine.parse(game.cheatFile.readText(), rom.system) } catch (e: java.io.IOException) { null }
+            if (s != null) sets = s else { safeToSave = false; error = "The cheat file for this game couldn't be read, so it has been left alone. Changes here won't be saved." }
+        }
+    }
+    val text get() = CheatEngine.write(sets) ?: ""
+    val onCount get() = sets.count { it.on }
+    fun isOn(c: Cheat) = sets.any { it.name == c.name && it.on }
+    fun toggle(c: Cheat) = apply(CheatEngine.toggle(sets, c, rom.system))
+    fun set(s: CheatSet, on: Boolean) = apply(sets.map { if (it.name == s.name) it.copy(on = on) else it })
+    fun remove(s: CheatSet) = apply(sets.filter { it.name != s.name })
+    fun allOff() = apply(sets.map { it.copy(on = false) })
+    fun take(a: CheatEngine.Added): Boolean {
+        a.sets?.let { apply(it); return true }
+        error = a.error
+        return false
+    }
+    private fun apply(s: List<CheatSet>) {
+        val t = CheatEngine.write(s) ?: run { error = "That change couldn't be made."; return }
+        sets = s
+        if (safeToSave) try { game.cheatFile.writeSafely(t.toByteArray()) } catch (e: java.io.IOException) { error = "The cheats couldn't be saved. Check the phone has free space." }
+        changed?.invoke(t)
+    }
+}

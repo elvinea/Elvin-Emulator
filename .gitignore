@@ -12,3 +12,8 @@ Payload/
 *.sav
 !Tests/engine/testrom.gba
 !App/Resources/testrom.gba
+Android/.gradle/
+Android/build/
+Android/app/build/
+Android/app/.cxx/
+Android/local.properties

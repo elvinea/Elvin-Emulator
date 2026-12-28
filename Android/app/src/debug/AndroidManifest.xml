@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Test builds only: lets the tests talk to a pretend GitHub on the phone itself. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

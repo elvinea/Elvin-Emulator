@@ -1,0 +1,125 @@
+package com.elvinea.emulator
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+private enum class Tool { LIST, ITEM, WILD, OWN }
+private const val PUBLISHED = "Published codes"
+
+@Composable
+fun CheatPages(list: CheatList, back: () -> Unit) {
+    val c = LocalContext.current
+    var tool by remember { mutableStateOf(Tool.LIST) }
+    LaunchedEffect(list) { if (list.match == null) list.match = withContext(Dispatchers.Default) { CheatEngine.start(c); runCatching { CheatEngine.match(list.rom) }.getOrNull() } ?: CheatMatch("none", "The cheat library couldn't be opened. You can still paste your own codes below.", emptyList(), emptyList(), emptyList(), 0, false, "") }
+    val home = { tool = Tool.LIST }
+    when (tool) {
+        Tool.LIST -> Cheats(list, back) { tool = it }
+        Tool.ITEM -> ItemPicker(list, home)
+        Tool.WILD -> WildPicker(list, home)
+        Tool.OWN -> OwnCode(list, home)
+    }
+    list.error?.let { Note(it) { list.error = null } }
+}
+
+@Composable
+private fun SearchBox(text: String, hint: String, set: (String) -> Unit) = OutlinedTextField(text, set, Modifier.fillMaxWidth().padding(16.dp, 6.dp), placeholder = { Text(hint) }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
+    trailingIcon = { if (text.isNotEmpty()) IconButton({ set("") }) { Icon(Icons.Default.Close, "Clear search") } })
+
+@Composable
+private fun Cheats(list: CheatList, back: () -> Unit, open: (Tool) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    Titled("Cheats", back, { if (list.onCount > 0) TextButton({ list.allOff() }) { Text("All off") } }) { inset ->
+        val m = list.match
+        if (m == null) Row(Modifier.padding(inset).padding(16.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp); Text("Finding cheats for this game…", Modifier.padding(start = 14.dp)) }
+        else {
+            val known = remember(m) { m.cheats.map { it.name }.toSet() }
+            val mine = list.sets.filter { it.name !in known }
+            val groups = remember(m, q) { m.cheats.filter { q.isBlank() || (it.name + " " + it.help + " " + it.group).contains(q.trim(), true) }.groupBy { it.group }.toList().sortedBy { it.first == PUBLISHED } }
+            Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding()).imePadding()) {
+                if (m.cheats.isNotEmpty()) SearchBox(q, "Search cheats") { q = it }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = inset.calculateBottomPadding() + 16.dp)) {
+                    if (q.isBlank()) {
+                        if (m.note.isNotEmpty()) item { Card2(m.note, m.kind.startsWith("hack")) }
+                        if (m.items.isNotEmpty()) item { ListItem({ Text("Give me any item") }, Modifier.clickable { open(Tool.ITEM) }) }
+                        if (m.species.isNotEmpty()) item { ListItem({ Text("Choose the next wild Pokémon") }, Modifier.clickable { open(Tool.WILD) }) }
+                        item { ListItem({ Text("Add your own code") }, Modifier.clickable { open(Tool.OWN) }) }
+                        if (mine.isNotEmpty()) item { Heading("Added by you") }
+                        items(mine, key = { "mine:" + it.name }) { s ->
+                            ListItem({ Text(s.name.ifEmpty { "Unnamed cheat" }) }, Modifier.toggleableRow(s.on) { list.set(s, it) }, trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) { IconButton({ list.remove(s) }) { Icon(Icons.Default.Close, "Remove ${s.name}") }; Switch(s.on, null) }
+                            })
+                        }
+                    }
+                    for ((g, cs) in groups) {
+                        item(key = "h:$g") { Heading(g); if (g == PUBLISHED) Hint("These come from public code lists. They load in the engine, but nobody has checked what each one does, so make a save state first.") }
+                        items(cs, key = { g + ":" + it.name }) { ch -> Switched(ch.name, list.isOn(ch), ch.help) { list.toggle(ch) } }
+                    }
+                    if (groups.isEmpty() && q.isNotBlank()) item { Hint("No cheats match \"$q\".") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemPicker(list: CheatList, back: () -> Unit) {
+    val m = list.match ?: return
+    var q by remember { mutableStateOf("") }
+    var n by remember { mutableIntStateOf(99) }
+    Titled("Give me any item", back) { inset ->
+        Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding()).imePadding()) {
+            Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { for (x in listOf(1, 10, 99, 999)) if (x <= m.itemMax) FilterChip(n == x, { n = x }, { Text("× $x") }) }
+            Hint(if (list.rom.system == "GBA") "The item goes into your PC's item storage, replacing whatever is in that slot. Take it out, then switch the cheat off." else "The item goes into your bag, replacing the one in that slot. You need at least that many items already for it to show.")
+            SearchBox(q, "Search ${m.items.size} items") { q = it }
+            LazyColumn(contentPadding = PaddingValues(bottom = inset.calculateBottomPadding())) {
+                items(m.items.filter { it.name.contains(q.trim(), true) }, key = { it.id }) { i -> ListItem({ Text(i.name) }, Modifier.clickable { if (list.take(CheatEngine.addItem(list.sets, list.rom, i, n))) back() }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WildPicker(list: CheatList, back: () -> Unit) {
+    val m = list.match ?: return
+    var q by remember { mutableStateOf("") }
+    var lv by remember { mutableFloatStateOf(50f) }
+    Titled("Next wild Pokémon", back) { inset ->
+        Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding()).imePadding()) {
+            if (m.wildLevel) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("Level ${lv.roundToInt()}", Modifier.width(84.dp)); Slider(lv, { lv = it }, valueRange = 2f..100f) }
+            Hint(m.wildHelp)
+            SearchBox(q, "Search Pokémon") { q = it }
+            LazyColumn(contentPadding = PaddingValues(bottom = inset.calculateBottomPadding())) {
+                items(m.species.filter { it.name.contains(q.trim(), true) }, key = { it.id }) { s -> ListItem({ Text(s.name) }, Modifier.clickable { if (list.take(CheatEngine.addWild(list.sets, list.rom, s, lv.roundToInt()))) back() }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnCode(list: CheatList, back: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    Titled("Your own code", back) { inset ->
+        Column(Modifier.fillMaxSize().padding(inset).imePadding().padding(16.dp), Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Code") }, minLines = 5, maxLines = 10, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
+            Text("Paste it as you found it. GameShark, Action Replay, Code Breaker and Game Genie codes are recognised for you.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({ if (list.take(CheatEngine.addOwn(list.sets, name, code, list.rom.system))) back() }, enabled = code.isNotBlank()) { Text("Add code") }
+        }
+    }
+}

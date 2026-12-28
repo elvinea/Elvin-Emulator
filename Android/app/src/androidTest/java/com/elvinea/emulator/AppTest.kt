@@ -1,0 +1,151 @@
+package com.elvinea.emulator
+
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.concurrent.thread
+
+@RunWith(AndroidJUnit4::class)
+class AppTest {
+    @get:Rule val ui = createEmptyComposeRule()
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val c = ins.targetContext
+    @Before fun ready() { Folders.make(c) }
+    private fun rom(code: String = "TEST") = c.assets.open("testrom.gba").use { it.readBytes() }.also { code.toByteArray().copyInto(it, 0xAC) }
+    private fun put(name: String, code: String = "TEST") = Game(name).also { it.path.writeBytes(rom(code)); it.cheatFile.delete(); it.save.delete(); File(Folders.states, it.base).deleteRecursively() }
+
+    @Test fun playsSavesAndLoads() {
+        val g = Game("Engine Test.zip")
+        ZipOutputStream(g.path.outputStream()).use { z -> z.putNextEntry(ZipEntry("dir/x.gba")); z.write(rom()); z.closeEntry() }
+        g.save.delete()
+        val e = Emulator.open(g, Rom.load(g), "", true)!!
+        var n = 0; var last: Bitmap? = null
+        e.onFrame = { n++; last = it }
+        e.play(); SystemClock.sleep(2000); e.pause()
+        println("FRAMES in 2s: $n")
+        assertTrue("only $n frames", n > 60); assertTrue("$n frames is too fast", n < 135)
+        assertEquals(240, last!!.width); assertEquals(160, last!!.height)
+        val px = last!!.getPixel(232, 80); assertTrue("wrong colours %08X".format(px), px ushr 24 == 0xFF && (px shr 16 and 0xFF) > 200 && px and 0xFFFF == 0)
+        val was = n; SystemClock.sleep(300); assertEquals("still running while paused", was, n)
+        assertTrue(e.save(g.slot("1"))); assertNotNull(g.slot("1").picture()); assertTrue(e.load(g.slot("1"))); assertFalse(e.load(g.slot("4")))
+        e.speed = 3; e.play(); SystemClock.sleep(300); e.reset(); e.close(); e.close(); e.keys(1)
+        assertTrue(g.save.length() >= 32768)
+    }
+    @Test fun badFiles() {
+        val g = Game("junk.zip"); g.path.writeBytes(byteArrayOf(0x50, 0x4B, 3, 4, 0, 0))
+        assertThrows(Problem::class.java) { Rom.load(g) }; assertThrows(Problem::class.java) { Rom.load(Game("missing.gba")) }
+        g.path.writeBytes(ByteArray(10)); assertThrows(Problem::class.java) { Rom.load(g) }; g.path.delete()
+        assertNull(Folders.forFile("../x.gba")); assertNull(Folders.forFile("notes.txt"))
+    }
+    @Test fun cheatsEndToEnd() {
+        CheatEngine.start(c)
+        val g = put("Cheat Test.gba", "BPRE"); val l = CheatList(g, Rom.load(g)); val m = CheatEngine.match(l.rom)!!
+        assertEquals("hack", m.kind); assertTrue(m.cheats.size > 25 && m.items.size > 300 && m.species.size > 380)
+        val x = m.cheats[0]; l.toggle(x); assertTrue(l.isOn(x))
+        assertTrue(l.take(CheatEngine.addItem(l.sets, l.rom, m.items[0], 99))); assertTrue(l.take(CheatEngine.addWild(l.sets, l.rom, m.species[24], 50)))
+        assertTrue(l.take(CheatEngine.addOwn(l.sets, "Mine é🎮", "330042BC+0063", "GBA"))); assertFalse(l.take(CheatEngine.addOwn(l.sets, "Bad", "hello", "GBA"))); assertNotNull(l.error)
+        l.toggle(x); assertFalse(l.isOn(x)); assertEquals(3, l.onCount)
+        val again = CheatList(g, l.rom)
+        assertEquals(l.sets.map { it.name to it.on }.toSet(), again.sets.map { it.name to it.on }.toSet()); assertEquals(4, again.sets.size)
+    }
+    @Test fun keysAreKeptPerRepo() {
+        assertTrue(Keys.write(c, "a/b", "secret-1")); assertTrue(Keys.write(c, "a/c", "secret-2"))
+        assertEquals("secret-1", Keys.read(c, "a/b")); assertEquals("secret-2", Keys.read(c, "a/c"))
+        assertFalse(Prefs.of(c).all.values.any { it.toString().contains("secret-") })
+        Keys.write(c, "a/b", ""); assertEquals("", Keys.read(c, "a/b")); assertEquals("secret-2", Keys.read(c, "a/c")); Keys.write(c, "a/c", "")
+    }
+    /** The whole copy path against a pretend GitHub, then the repo disappears. */
+    @Test fun copiesFromARepoThatIsLaterDeleted() {
+        val game = rom(); val sha = GameRepo.blobSha(game); var gone = false
+        val srv = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) { while (!srv.isClosed) try { srv.accept().use { s ->
+            val r = s.getInputStream().bufferedReader(); val path = r.readLine().split(" ")[1]; var auth = ""
+            while (true) { val h = r.readLine(); if (h.isNullOrEmpty()) break; if (h.startsWith("Authorization", true)) auth = h.substringAfter(": ") }
+            val (code, body) = when {
+                auth.isEmpty() || gone -> 404 to ByteArray(0)
+                auth != "Bearer good" -> 401 to ByteArray(0)
+                path == "/repos/me/games" -> 200 to """{"private":true,"default_branch":"main"}""".toByteArray()
+                path.startsWith("/repos/me/games/git/trees/main") -> 200 to """{"tree":[{"path":"gba","type":"tree","sha":"0"},{"path":"gba/My Game.gba","type":"blob","sha":"$sha","size":${game.size}},{"path":"README.md","type":"blob","sha":"1","size":3},{"path":"big.zip","type":"blob","sha":"2","size":999999999}],"truncated":false}""".toByteArray()
+                path == "/repos/me/empty" -> 200 to """{"private":false,"default_branch":"main"}""".toByteArray()
+                path.startsWith("/repos/me/empty/git/trees") -> 409 to ByteArray(0)
+                path.startsWith("/repos/me/games/git/blobs/") -> 200 to game
+                else -> 404 to ByteArray(0)
+            }
+            s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(body); flush() }
+        } } catch (e: java.io.IOException) {} }
+        val at = "http://127.0.0.1:${srv.localPort}"
+        fun repo(n: String, k: String) = GameRepo(SavedRepo("me", n), k, at)
+        fun says(part: String, f: () -> Unit) = assertTrue(assertThrows(Problem::class.java) { f() }.message!!.contains(part))
+        val l = repo("games", "good").list(); assertFalse(l.isPublic); assertEquals(listOf("My Game.gba"), l.files.map { it.name })
+        val f = l.files[0]; val g = Game(f.name); g.path.delete()
+        assertEquals(Copied.NEW, CopyLog.status(c, f)); Folders.forFile(f.name)!!.writeSafely(repo("games", "good").download(f)); CopyLog.done(c, f)
+        assertEquals(Copied.HERE, CopyLog.status(c, f)); assertEquals(Copied.CHANGED, CopyLog.status(c, f.copy(sha = "new")))
+        says("one piece") { repo("games", "good").download(f.copy(sha = "bad")) }
+        says("access key") { repo("games", "old").list() }; says("private or deleted") { repo("games", "").list() }; says("empty") { repo("empty", "good").list() }
+        gone = true; says("deleted") { repo("games", "good").list() }
+        assertTrue(Game.all().contains(g)); assertEquals("GBA", Rom.load(g).system)
+        srv.close(); says("Couldn't reach") { repo("games", "good").list() }
+    }
+
+    // ---- the screens ----
+    private fun shot(n: String) {
+        ui.waitForIdle(); SystemClock.sleep(900)
+        val d = File(c.getExternalFilesDir(null)!!.parentFile, "shots").apply { mkdirs() }
+        ins.uiAutomation.takeScreenshot()?.let { b -> File(d, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+    private fun await(m: SemanticsMatcher) { ui.waitUntil(15000) { ui.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() } }
+    private fun tap(t: String) { await(hasText(t)); ui.onNodeWithText(t).performClick() }
+    private fun touch(s: ActivityScenario<MainActivity>, k: Key, hold: Long = 60): Int {
+        var x = 0f; var y = 0f; var seen = 0; lateinit var v: PadView
+        fun find(g: android.view.View): PadView? = g as? PadView ?: (g as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).firstNotNullOfOrNull { find(p.getChildAt(it)) } }
+        s.onActivity { a -> v = find(a.window.decorView)!!; val b = v.pad.keys[k]!!; val d = a.resources.displayMetrics.density; val o = IntArray(2); v.getLocationOnScreen(o); x = o[0] + b.cx * d; y = o[1] + b.cy * d }
+        val t = SystemClock.uptimeMillis()
+        ins.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)); SystemClock.sleep(hold); s.onActivity { seen = v.held }
+        ins.sendPointerSync(MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0))
+        return seen
+    }
+    @Test fun walkthrough() {
+        val s = ActivityScenario.launch<MainActivity>(Intent(c, MainActivity::class.java).putExtra("demo", true))
+        await(hasContentDescription("More for Kanto Demo")); shot("01-games")
+        ui.onAllNodesWithText("Kanto Demo")[0].performClick()
+        await(hasTestTag("pad")); SystemClock.sleep(1500); shot("02-play")
+        assertEquals(Key.A.mask, touch(s, Key.A)); assertEquals(Key.START.mask, touch(s, Key.START)); assertEquals(Key.L.mask, touch(s, Key.L))
+        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2000); shot("03-play-sideways")
+        assertEquals(Key.B.mask, touch(s, Key.B))
+        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }; SystemClock.sleep(2000)
+        touch(s, Key.FAST); shot("04-fast"); touch(s, Key.FAST)
+        touch(s, Key.MENU); await(hasText("Keep playing"))
+        ui.onNodeWithTag("save-1").performClick(); shot("05-menu")
+        tap("Cheats"); await(hasText("Give me any item")); shot("06-cheats")
+        ui.onNode(hasSetTextAction()).performTextInput("walk"); await(hasText("Walk through walls")); tap("Walk through walls"); shot("07-search")
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        tap("Give me any item"); await(hasText("Master Ball")); shot("08-items"); tap("Master Ball")
+        await(hasText("PC slot 1: Master Ball x99")); shot("09-added")
+        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("2 on"))
+        ui.onNodeWithTag("load-1").performClick(); SystemClock.sleep(800); assertEquals(Key.A.mask, touch(s, Key.A))
+        touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        tap("Back to games"); await(hasContentDescription("More for Kanto Demo")); shot("10-games-after")
+        assertTrue(Game("Kanto Demo.gba").auto.exists)
+        ui.onNodeWithContentDescription("Add games").performClick(); tap("Copy from a repo"); await(hasText("Add repo")); shot("11-repos")
+        ui.onNodeWithContentDescription("Back").performClick()
+        await(hasContentDescription("Settings")); ui.onNodeWithContentDescription("Settings").performClick(); shot("12-settings")
+        s.close()
+    }
+}

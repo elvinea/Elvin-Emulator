@@ -15,7 +15,7 @@ targets:
     sources:
       - path: Core/units
       - path: Core/bridge
-        excludes: ["*.modulemap"]
+        excludes: ["*.modulemap", "CheatJS.*"]
     settings:
       base:
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/mgba/include", "$(SRCROOT)/Core/mgba/src", "$(SRCROOT)/Core/bridge"]

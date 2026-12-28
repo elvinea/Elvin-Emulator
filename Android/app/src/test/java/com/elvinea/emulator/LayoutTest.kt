@@ -1,0 +1,44 @@
+package com.elvinea.emulator
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.hypot
+
+class LayoutTest {
+    /** No two buttons may overlap, and everything must be on screen, on every phone and tablet size. */
+    @Test fun padFitsEveryScreen() {
+        val phones = listOf(320 to 569, 360 to 640, 360 to 740, 360 to 800, 384 to 854, 393 to 873, 411 to 891, 412 to 915, 412 to 1004, 432 to 960, 480 to 1040, 673 to 841, 800 to 1280)
+        for ((a, b) in phones) for (cut in listOf(0f, 24f, 52f)) for (nav in listOf(0f, 24f, 48f)) for (gba in listOf(true, false)) for (wide in listOf(false, true)) {
+            val w = (if (wide) b else a).toFloat(); val h = (if (wide) a else b).toFloat()
+            val l = if (wide) PadLayout(w, h, cut, 0f, nav, 0f, gba) else PadLayout(w, h, 0f, cut, 0f, nav, gba)
+            val what = "$w x $h cut=$cut nav=$nav gba=$gba"
+            val ks = l.keys.entries.toList()
+            assertEquals(what, if (gba) 9 else 7, ks.size)
+            for ((i, x) in ks.withIndex()) {
+                val r = x.value
+                assertTrue("${x.key} off screen $what $r", r.x >= 0 && r.y >= 0 && r.right <= w + .01f && r.bottom <= h + .01f)
+                for (y in ks.drop(i + 1)) if (setOf(x.key, y.key) == setOf(Key.A, Key.B)) assertTrue(what, hypot(r.cx - y.value.cx, r.cy - y.value.cy) > r.w)
+                else assertFalse("${x.key} $r over ${y.key} ${y.value} $what", r.hits(y.value))
+                if (!wide) assertFalse("${x.key} over picture $what", r.hits(l.screen))
+            }
+            assertEquals(what, if (gba) 1.5f else 160f / 144, l.screen.w / l.screen.h, 0.02f)
+        }
+    }
+    @Test fun directions() {
+        val r = Box(0f, 0f, 100f, 100f)
+        assertEquals(RIGHT, PadLayout.direction(90f, 50f, r)); assertEquals(LEFT, PadLayout.direction(10f, 50f, r))
+        assertEquals(UP, PadLayout.direction(50f, 5f, r)); assertEquals(DOWN, PadLayout.direction(50f, 95f, r))
+        assertEquals(LEFT or UP, PadLayout.direction(15f, 15f, r)); assertEquals(0, PadLayout.direction(51f, 51f, r))
+    }
+    @Test fun repoLinks() {
+        for (t in listOf("https://github.com/me/my-games", "github.com/me/my-games.git", " me/my-games ", "https://www.github.com/me/my-games/tree/main/gba?x=1", "git@github.com:me/my-games.git", "ssh://git@github.com/me/my-games.git", "https://github.com/me/my-games/#readme", "ME/My-Games")) assertEquals(t, "me/my-games", SavedRepo.parse(t)?.id)
+        for (t in listOf("", "me", "https://example.com/me/games", "https://github.com/me", "me/..", "a b/c", "x@y.com/z", "https://github.com.evil.com/me/games")) assertNull(t, SavedRepo.parse(t))
+    }
+    @Test fun titlesAndFingerprint() {
+        assertEquals("Pokemon: FireRed Version", Game("Pokemon_ FireRed Version (USA) [!].zip").title)
+        assertEquals("The Legend of Zelda - The Minish Cap", Game("Legend of Zelda, The - The Minish Cap (USA).gba").title)
+        assertEquals("The Legend of Zelda: The Minish Cap", Game("Legend of Zelda, The_ The Minish Cap.zip").title)
+        assertEquals("(E)", Game("(E).gba").title)
+        assertEquals("b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", GameRepo.blobSha("hello".toByteArray()))
+    }
+}
