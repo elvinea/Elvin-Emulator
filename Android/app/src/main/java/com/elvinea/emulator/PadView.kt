@@ -26,6 +26,8 @@ class PadView(c: Context) : View(c) {
     var onKeys: (Int) -> Unit = {}
     var onMenu: () -> Unit = {}
     var onFast: (Boolean) -> Unit = {}
+    /** Any touch while the buttons are hidden for a controller, so they can come back. */
+    var onWake: () -> Unit = {}
     private val dp = resources.displayMetrics.density
     private var safe = floatArrayOf(0f, 0f, 0f, 0f)
     var pad = PadLayout(400f, 800f, 0f, 0f, 0f, 0f, true); private set
@@ -50,6 +52,7 @@ class PadView(c: Context) : View(c) {
     fun release() { live.clear(); onDpad.clear(); press(0) }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex; val id = e.getPointerId(i)
+        if (!showPad && e.actionMasked == MotionEvent.ACTION_DOWN) onWake()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) { live.clear(); onDpad.clear() }

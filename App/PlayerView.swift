@@ -25,12 +25,12 @@ struct PlayerView: View {
         GeometryReader { g in
             let full = CGSize(width: g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing, height: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom)
             let insets = UIEdgeInsets(top: g.safeAreaInsets.top, left: g.safeAreaInsets.leading, bottom: g.safeAreaInsets.bottom, right: g.safeAreaInsets.trailing)
-            let layout = PadLayout(size: full, insets: insets, isGBA: launch.rom.system == "GBA", pad: !pads.connected)
+            let layout = PadLayout(size: full, insets: insets, isGBA: launch.rom.system == "GBA", pad: !pads.inUse)
             ZStack(alignment: .topLeading) {
                 Color(white: 0.07)
                 if let e = emulator {
                     ScreenView(emulator: e, smooth: smooth).frame(width: layout.screen.width, height: layout.screen.height).offset(x: layout.screen.minX, y: layout.screen.minY)
-                    PadHost(layout: layout, strength: full.width > full.height ? opacity : 1, fast: $fast, keys: { touch = $0; send() }, menu: { menu = true })
+                    PadHost(layout: layout, strength: full.width > full.height ? opacity : 1, fast: $fast, keys: { touch = $0; send() }, menu: { menu = true }, touched: { pads.screenTouched() })
                 }
             }
             .frame(width: full.width, height: full.height)

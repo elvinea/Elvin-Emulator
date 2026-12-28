@@ -123,6 +123,7 @@ final class PadView: UIView {
     var onKeys: ((UInt32) -> Void)?
     var onMenu: (() -> Void)?
     var onFast: ((Bool) -> Void)?
+    var onTouch: (() -> Void)?
     var fastOn = false { didSet { setNeedsDisplay() } }
     var strength: CGFloat = 1 { didSet { setNeedsDisplay() } }
     private var onPad = Set<UITouch>()
@@ -140,6 +141,7 @@ final class PadView: UIView {
 
     private var live = Set<UITouch>()
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) {
+        onTouch?()
         for x in t {
             let p = x.location(in: self)
             if let r = layout.keys[.menu], r.insetBy(dx: -6, dy: -6).contains(p) { release(); onMenu?(); return }
@@ -249,12 +251,12 @@ final class PadView: UIView {
 struct PadHost: UIViewRepresentable {
     let layout: PadLayout, strength: Double
     @Binding var fast: Bool
-    let keys: (UInt32) -> Void, menu: () -> Void
+    let keys: (UInt32) -> Void, menu: () -> Void, touched: () -> Void
     func makeUIView(context: Context) -> PadView { PadView() }
     func updateUIView(_ v: PadView, context: Context) {
         v.layout = layout
         v.strength = strength
-        v.onKeys = keys; v.onMenu = menu
+        v.onKeys = keys; v.onMenu = menu; v.onTouch = touched
         v.onFast = { fast = $0 }
         if v.fastOn != fast { v.fastOn = fast }
         v.setNeedsDisplay()
@@ -264,7 +266,10 @@ struct PadHost: UIViewRepresentable {
 /// Bluetooth, USB-C and clip-on controllers.
 @MainActor
 final class Controllers: ObservableObject {
-    @Published private(set) var connected = false
+    /// True once a controller button is pressed, until the screen is touched or the controller goes away.
+    /// Being connected isn't enough: some accessories (and the iPhone simulator) always claim to be a controller.
+    @Published private(set) var inUse = false
+    func screenTouched() { if inUse { inUse = false } }
     var onKeys: ((UInt32) -> Void)?
     var onMenu: (() -> Void)?
     var onFast: ((Bool) -> Void)?
@@ -285,8 +290,7 @@ final class Controllers: ObservableObject {
     }
     private func hook() {
         let pads = GCController.controllers().filter { $0.extendedGamepad != nil }
-        connected = !pads.isEmpty
-        if pads.isEmpty { onKeys?(0) }
+        if pads.isEmpty { inUse = false; onKeys?(0) }
         for c in pads {
             guard let p = c.extendedGamepad else { continue }
             c.handlerQueue = .main
@@ -308,8 +312,9 @@ final class Controllers: ObservableObject {
         add(p.buttonA.isPressed, EMU_A); add(p.buttonB.isPressed || p.buttonX.isPressed, EMU_B)
         add(p.leftShoulder.isPressed, EMU_L); add(p.rightShoulder.isPressed, EMU_R)
         add(p.buttonY.isPressed, EMU_START); add(p.buttonOptions?.isPressed ?? false, EMU_SELECT)
-        onKeys?(m)
         let f = p.rightTrigger.isPressed
+        if m != 0 || f, !inUse { inUse = true }
+        onKeys?(m)
         if f != fast { fast = f; onFast?(f) }
     }
 }

@@ -112,10 +112,11 @@ class AppTest {
     }
     private fun await(m: SemanticsMatcher) { ui.waitUntil(15000) { ui.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() } }
     private fun tap(t: String) { await(hasText(t)); ui.onNodeWithText(t).performClick() }
+    private fun find(g: android.view.View): PadView? = g as? PadView ?: (g as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).firstNotNullOfOrNull { find(p.getChildAt(it)) } }
+    private fun pad(a: MainActivity) = find(a.window.decorView)!!
     private fun touch(s: ActivityScenario<MainActivity>, k: Key, hold: Long = 200): Int {
         var x = 0f; var y = 0f; var seen = 0; lateinit var v: PadView
-        fun find(g: android.view.View): PadView? = g as? PadView ?: (g as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).firstNotNullOfOrNull { find(p.getChildAt(it)) } }
-        s.onActivity { a -> v = find(a.window.decorView)!!; val b = v.pad.keys[k]!!; val d = a.resources.displayMetrics.density; val o = IntArray(2); v.getLocationOnScreen(o); x = o[0] + b.cx * d; y = o[1] + b.cy * d }
+        s.onActivity { a -> v = pad(a); val b = v.pad.keys[k]!!; val d = a.resources.displayMetrics.density; val o = IntArray(2); v.getLocationOnScreen(o); x = o[0] + b.cx * d; y = o[1] + b.cy * d }
         val t = SystemClock.uptimeMillis()
         ins.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)); SystemClock.sleep(hold); s.onActivity { seen = v.held }
         ins.sendPointerSync(MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0))
@@ -130,6 +131,11 @@ class AppTest {
         s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2000); shot("03-play-sideways")
         assertEquals(Key.B.mask, touch(s, Key.B))
         s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }; SystemClock.sleep(2000)
+        // Using a controller hides the buttons, and touching the screen brings them back
+        s.onActivity { it.padSeen = true }; ui.waitForIdle(); SystemClock.sleep(300)
+        var shown = true; s.onActivity { shown = pad(it).showPad }; assertFalse(shown)
+        s.onActivity { a -> val t = SystemClock.uptimeMillis(); val v = pad(a); for (k in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) v.dispatchTouchEvent(MotionEvent.obtain(t, t, k, v.width / 2f, v.height / 2f, 0)) }
+        ui.waitForIdle(); SystemClock.sleep(300); s.onActivity { shown = pad(it).showPad }; assertTrue(shown)
         touch(s, Key.FAST); shot("04-fast"); touch(s, Key.FAST)
         touch(s, Key.MENU); await(hasText("Keep playing"))
         ui.onNodeWithTag("save-1").performClick(); shot("05-menu")

@@ -14,7 +14,7 @@ final class WalkthroughTests: XCTestCase {
 
     func testWalkthrough() {
         app.launch()
-        XCTAssertTrue(app.buttons["Kanto Demo"].waitForExistence(timeout: 20)); shot("01-games")
+        XCTAssertTrue(app.buttons["Kanto Demo"].waitForExistence(timeout: 20)); shot("01-games"); XCTAssertTrue(app.buttons["Add games"].exists)
         tap(app.buttons["Kanto Demo"])
         XCTAssertTrue(app.buttons["pad-a"].waitForExistence(timeout: 10)); shot("02-play")
         app.buttons["pad-a"].press(forDuration: 0.3)

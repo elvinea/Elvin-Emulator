@@ -53,6 +53,7 @@ fun Player(p: Page.Play, leave: () -> Unit) {
             onKeys = { held[0] = it; emu.keys(held[0] or held[1]) }
             onMenu = { menu = true }
             onFast = { fast = it }
+            onWake = { act.padSeen = false }
             setOnApplyWindowInsetsListener { _, w ->
                 // Only the camera cut-out counts. The bars come and go, and the buttons must not move under your thumbs when they do.
                 val i = WindowInsetsCompat.toWindowInsetsCompat(w).getInsets(WindowInsetsCompat.Type.displayCutout())

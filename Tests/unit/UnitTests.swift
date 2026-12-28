@@ -50,6 +50,12 @@ final class UnitTests: XCTestCase {
         }
     }
 
+    func testAccentColourIsSolid() {
+        var a: CGFloat = 0, r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        UIColor(named: "AccentColor")!.getRed(&r, green: &g, blue: &b, alpha: &a)
+        XCTAssertEqual(a, 1, accuracy: 0.01); XCTAssertEqual(r, 0.843, accuracy: 0.02)
+    }
+
     func testDirections() {
         let r = CGRect(x: 0, y: 0, width: 100, height: 100)
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 90, y: 50), in: r), EMU_RIGHT)
