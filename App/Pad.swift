@@ -1,0 +1,302 @@
+import EmuCore
+import GameController
+import SwiftUI
+
+enum PadKey: String, CaseIterable {
+    case dpad, a, b, l, r, start, select, fast, menu
+    var mask: UInt32 {
+        switch self {
+        case .a: return EMU_A
+        case .b: return EMU_B
+        case .l: return EMU_L
+        case .r: return EMU_R
+        case .start: return EMU_START
+        case .select: return EMU_SELECT
+        default: return 0
+        }
+    }
+    var label: String {
+        switch self {
+        case .a: return "A"
+        case .b: return "B"
+        case .l: return "L"
+        case .r: return "R"
+        case .start: return "START"
+        case .select: return "SELECT"
+        case .dpad, .fast, .menu: return ""
+        }
+    }
+    var spoken: String {
+        switch self {
+        case .dpad: return "Direction pad"
+        case .fast: return "Fast forward"
+        case .menu: return "Game menu"
+        case .start: return "Start"
+        case .select: return "Select"
+        default: return label + " button"
+        }
+    }
+}
+
+/// Where the picture and buttons go for a given screen. Pure maths, so the tests can check every iPhone size.
+struct PadLayout {
+    var screen = CGRect.zero
+    var keys: [PadKey: CGRect] = [:]
+
+    init(size: CGSize, insets: UIEdgeInsets, isGBA: Bool, pad: Bool = true) {
+        let ratio: CGFloat = isGBA ? 240 / 160 : 160 / 144
+        let area = CGRect(origin: .zero, size: size).inset(by: insets)
+        func fit(_ r: CGRect) -> CGRect {
+            let w = min(r.width, r.height * ratio), h = w / ratio
+            return CGRect(x: (r.midX - w / 2).rounded(), y: (r.midY - h / 2).rounded(), width: w.rounded(), height: h.rounded())
+        }
+        func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h) }
+        if size.height >= size.width {
+            let w = area.width
+            let full = CGSize(width: size.width, height: size.width / ratio)
+            let maxH = pad ? max(area.height - 356, 120) : area.height
+            let bar: CGFloat = 52
+            if pad {
+                let h = min(full.height, maxH)
+                screen = CGRect(x: (size.width - h * ratio) / 2, y: area.minY + bar, width: h * ratio, height: h)
+            } else { screen = fit(CGRect(x: 0, y: area.minY + bar, width: size.width, height: area.height - bar)) }
+            keys[.menu] = box(area.minX + 34, area.minY + bar / 2, 44, 44)
+            keys[.fast] = box(area.maxX - 34, area.minY + bar / 2, 44, 44)
+            guard pad else { return }
+            let bottom = area.maxY - 8, top = screen.maxY
+            let room = bottom - top
+            let d = min(158, w * 0.40), ab = min(76, w * 0.19)
+            if isGBA {
+                keys[.l] = CGRect(x: area.minX + 14, y: top + 14, width: w * 0.27, height: 44)
+                keys[.r] = CGRect(x: area.maxX - 14 - w * 0.27, y: top + 14, width: w * 0.27, height: 44)
+            }
+            let low = bottom - 24
+            keys[.select] = box(area.midX - 46, low, 80, 40)
+            keys[.start] = box(area.midX + 46, low, 80, 40)
+            let mid = (top + (isGBA ? 62 : 4) + low - 24) / 2 + min(14, room * 0.02)
+            keys[.dpad] = box(area.minX + 16 + d / 2, mid, d, d)
+            keys[.a] = box(area.maxX - 18 - ab / 2, mid - ab * 0.42, ab, ab)
+            keys[.b] = box(area.maxX - 30 - ab * 1.5, mid + ab * 0.42, ab, ab)
+        } else {
+            screen = fit(CGRect(x: 0, y: 0, width: size.width, height: size.height - (insets.bottom > 0 ? 8 : 0)))
+            keys[.menu] = box(area.minX + 34, area.minY + 34, 44, 44)
+            keys[.fast] = box(area.maxX - 34, area.minY + 34, 44, 44)
+            guard pad else { return }
+            let d = min(150, size.height * 0.40), ab = min(72, size.height * 0.19)
+            if isGBA {
+                keys[.l] = box(area.minX + 110, area.minY + 34, 92, 44)
+                keys[.r] = box(area.maxX - 110, area.minY + 34, 92, 44)
+            }
+            let mid = area.minY + 34 + (area.height - 34) * 0.46
+            keys[.dpad] = box(area.minX + 12 + d / 2, mid, d, d)
+            keys[.a] = box(area.maxX - 8 - ab / 2, mid - ab * 0.5, ab, ab)
+            keys[.b] = box(area.maxX - 16 - ab * 1.5, mid + ab * 0.42, ab, ab)
+            keys[.select] = box(area.minX + 12 + d / 2, area.maxY - 26, 80, 40)
+            keys[.start] = box(area.maxX - 12 - ab, area.maxY - 26, 80, 40)
+        }
+    }
+
+    /// Eight-way direction for a touch near the pad, with a small dead zone in the middle.
+    static func direction(_ p: CGPoint, in r: CGRect) -> UInt32 {
+        let x = p.x - r.midX, y = p.y - r.midY
+        guard hypot(x, y) > r.width * 0.11 else { return 0 }
+        let step = Int((atan2(y, x) / (.pi / 4)).rounded() + 8) % 8
+        let R = EMU_RIGHT, L = EMU_LEFT, U = EMU_UP, D = EMU_DOWN
+        return [R, R | D, D, D | L, L, L | U, U, U | R][step]
+    }
+
+    /// What a finger at `p` is pressing. Between A and B it presses both.
+    func keys(at p: CGPoint) -> UInt32 {
+        var m: UInt32 = 0
+        for (k, r) in keys where k.mask != 0 {
+            if k == .a || k == .b {
+                if hypot(p.x - r.midX, p.y - r.midY) < r.width * 0.72 { m |= k.mask }
+            } else if r.insetBy(dx: -6, dy: -8).contains(p) { m |= k.mask }
+        }
+        return m
+    }
+}
+
+/// The on-screen buttons. One UIKit view so several fingers and sliding between buttons work properly.
+final class PadView: UIView {
+    var layout = PadLayout(size: CGSize(width: 390, height: 844), insets: .zero, isGBA: true)
+    var onKeys: ((UInt32) -> Void)?
+    var onMenu: (() -> Void)?
+    var onFast: ((Bool) -> Void)?
+    var fastOn = false { didSet { setNeedsDisplay() } }
+    var strength: CGFloat = 1 { didSet { setNeedsDisplay() } }
+    private var onPad = Set<UITouch>()
+    private(set) var held: UInt32 = 0
+    private let tick = UIImpactFeedbackGenerator(style: .light)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        backgroundColor = .clear
+        contentMode = .redraw
+        isOpaque = false
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var live = Set<UITouch>()
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) {
+        for x in t {
+            let p = x.location(in: self)
+            if let r = layout.keys[.menu], r.insetBy(dx: -6, dy: -6).contains(p) { release(); onMenu?(); return }
+            if let r = layout.keys[.fast], r.insetBy(dx: -6, dy: -6).contains(p) { fastOn.toggle(); onFast?(fastOn); continue }
+            live.insert(x)
+            if let r = layout.keys[.dpad], r.insetBy(dx: -18, dy: -18).contains(p) { onPad.insert(x) }
+        }
+        work()
+    }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { work() }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { live.subtract(t); onPad.subtract(t); work() }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { live.subtract(t); onPad.subtract(t); work() }
+    func release() { live = []; onPad = []; work() }
+
+    private func work() {
+        var m: UInt32 = 0
+        for t in live {
+            let p = t.location(in: self)
+            if onPad.contains(t), let r = layout.keys[.dpad] { m |= PadLayout.direction(p, in: r) } else { m |= layout.keys(at: p) }
+        }
+        guard m != held else { return }
+        if m & ~held != 0, Pref.bool(Pref.haptics, true) { tick.impactOccurred(intensity: 0.7) }
+        held = m
+        onKeys?(m)
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let g = UIGraphicsGetCurrentContext() else { return }
+        let ink = UIColor.white
+        func face(_ on: Bool) -> UIColor { UIColor(white: on ? 0.62 : 0.24, alpha: strength * (on ? 0.95 : 0.85)) }
+        func write(_ s: String, _ r: CGRect, _ size: CGFloat) {
+            let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: ink.withAlphaComponent(max(strength, 0.45))]
+            let z = (s as NSString).size(withAttributes: a)
+            (s as NSString).draw(at: CGPoint(x: r.midX - z.width / 2, y: r.midY - z.height / 2), withAttributes: a)
+        }
+        func symbol(_ n: String, _ r: CGRect) {
+            let i = UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))?.withTintColor(ink.withAlphaComponent(max(strength, 0.6)), renderingMode: .alwaysOriginal)
+            if let i { i.draw(at: CGPoint(x: r.midX - i.size.width / 2, y: r.midY - i.size.height / 2)) }
+        }
+        for (k, r) in layout.keys {
+            let on = k.mask != 0 && held & k.mask != 0
+            switch k {
+            case .dpad:
+                let arm = r.width * 0.34
+                let cross = UIBezierPath(roundedRect: CGRect(x: r.midX - arm / 2, y: r.minY, width: arm, height: r.height), cornerRadius: 9)
+                let bar = UIBezierPath(roundedRect: CGRect(x: r.minX, y: r.midY - arm / 2, width: r.width, height: arm), cornerRadius: 9)
+                g.saveGState()
+                g.setAlpha(strength * 0.85)
+                g.beginTransparencyLayer(auxiliaryInfo: nil)
+                UIColor(white: 0.24, alpha: 1).setFill()
+                cross.fill(); bar.fill()
+                for (mask, dx, dy) in [(EMU_UP, 0, -1), (EMU_DOWN, 0, 1), (EMU_LEFT, -1, 0), (EMU_RIGHT, 1, 0)] as [(UInt32, CGFloat, CGFloat)] {
+                    let c = CGPoint(x: r.midX + dx * r.width * 0.34, y: r.midY + dy * r.width * 0.34)
+                    UIColor(white: held & mask != 0 ? 1 : 0.52, alpha: 1).setFill()
+                    let q = arm * 0.2, tri = UIBezierPath()
+                    tri.move(to: CGPoint(x: c.x + dx * q, y: c.y + dy * q))
+                    tri.addLine(to: CGPoint(x: c.x - dx * q * 0.6 + dy * q, y: c.y - dy * q * 0.6 + dx * q))
+                    tri.addLine(to: CGPoint(x: c.x - dx * q * 0.6 - dy * q, y: c.y - dy * q * 0.6 - dx * q))
+                    tri.close(); tri.fill()
+                }
+                g.endTransparencyLayer(); g.restoreGState()
+            case .a, .b:
+                (on ? face(true) : UIColor(named: "AccentColor")!.withAlphaComponent(strength * 0.9)).setFill()
+                UIBezierPath(ovalIn: r).fill()
+                write(k.label, r, r.width * 0.36)
+            case .menu: symbol("line.3.horizontal", r)
+            case .fast:
+                if fastOn { UIColor(named: "AccentColor")!.setFill(); UIBezierPath(roundedRect: r, cornerRadius: 12).fill() }
+                symbol("forward.fill", r)
+            default:
+                face(on).setFill()
+                UIBezierPath(roundedRect: k == .l || k == .r ? r : r.insetBy(dx: 2, dy: 5), cornerRadius: k == .l || k == .r ? 13 : 15).fill()
+                write(k.label, r, k == .l || k == .r ? 17 : 11.5)
+            }
+        }
+    }
+
+    // VoiceOver and UI tests see each button on its own.
+    override var accessibilityElements: [Any]? {
+        get {
+            layout.keys.sorted { $0.key.rawValue < $1.key.rawValue }.map { k, r in
+                let e = UIAccessibilityElement(accessibilityContainer: self)
+                e.accessibilityLabel = k.spoken; e.accessibilityIdentifier = "pad-" + k.rawValue
+                e.accessibilityTraits = k == .dpad ? .allowsDirectInteraction : .button
+                e.accessibilityFrameInContainerSpace = r
+                return e
+            }
+        }
+        set {}
+    }
+}
+
+struct PadHost: UIViewRepresentable {
+    let layout: PadLayout, strength: Double
+    @Binding var fast: Bool
+    let keys: (UInt32) -> Void, menu: () -> Void
+    func makeUIView(context: Context) -> PadView { PadView() }
+    func updateUIView(_ v: PadView, context: Context) {
+        v.layout = layout
+        v.strength = strength
+        v.onKeys = keys; v.onMenu = menu
+        v.onFast = { fast = $0 }
+        if v.fastOn != fast { v.fastOn = fast }
+        v.setNeedsDisplay()
+    }
+}
+
+/// Bluetooth, USB-C and clip-on controllers.
+@MainActor
+final class Controllers: ObservableObject {
+    @Published private(set) var connected = false
+    var onKeys: ((UInt32) -> Void)?
+    var onMenu: (() -> Void)?
+    var onFast: ((Bool) -> Void)?
+    private var watchers: [NSObjectProtocol] = []
+
+    func start() {
+        guard watchers.isEmpty else { return }
+        for n in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {
+            watchers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.hook() }
+            })
+        }
+        hook()
+    }
+    func stop() {
+        watchers.forEach(NotificationCenter.default.removeObserver); watchers = []
+        for c in GCController.controllers() { c.extendedGamepad?.valueChangedHandler = nil; c.extendedGamepad?.buttonMenu.pressedChangedHandler = nil }
+    }
+    private func hook() {
+        let pads = GCController.controllers().filter { $0.extendedGamepad != nil }
+        connected = !pads.isEmpty
+        if pads.isEmpty { onKeys?(0) }
+        for c in pads {
+            guard let p = c.extendedGamepad else { continue }
+            c.handlerQueue = .main
+            p.valueChangedHandler = { [weak self] p, _ in
+                MainActor.assumeIsolated { self?.read(p) }
+            }
+            p.buttonMenu.pressedChangedHandler = { [weak self] _, _, down in
+                if down { MainActor.assumeIsolated { self?.onMenu?() } }
+            }
+        }
+    }
+    private var fast = false
+    private func read(_ p: GCExtendedGamepad) {
+        var m: UInt32 = 0
+        func add(_ on: Bool, _ k: UInt32) { if on { m |= k } }
+        let x = p.leftThumbstick.xAxis.value, y = p.leftThumbstick.yAxis.value
+        add(p.dpad.up.isPressed || y > 0.45, EMU_UP); add(p.dpad.down.isPressed || y < -0.45, EMU_DOWN)
+        add(p.dpad.left.isPressed || x < -0.45, EMU_LEFT); add(p.dpad.right.isPressed || x > 0.45, EMU_RIGHT)
+        add(p.buttonA.isPressed, EMU_A); add(p.buttonB.isPressed || p.buttonX.isPressed, EMU_B)
+        add(p.leftShoulder.isPressed, EMU_L); add(p.rightShoulder.isPressed, EMU_R)
+        add(p.buttonY.isPressed, EMU_START); add(p.buttonOptions?.isPressed ?? false, EMU_SELECT)
+        onKeys?(m)
+        let f = p.rightTrigger.isPressed
+        if f != fast { fast = f; onFast?(f) }
+    }
+}

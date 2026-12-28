@@ -1,0 +1,38 @@
+import XCTest
+
+final class WalkthroughTests: XCTestCase {
+    let app = XCUIApplication()
+    override func setUp() { continueAfterFailure = false; app.launchArguments = ["-demo"]; XCUIDevice.shared.orientation = .portrait }
+    private func shot(_ n: String) {
+        sleep(1)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/emu-shots/\(n).png"))
+    }
+    private func tap(_ e: XCUIElement, _ line: UInt = #line) { XCTAssertTrue(e.waitForExistence(timeout: 12), "missing \(e)", line: line); e.tap() }
+
+    func testWalkthrough() {
+        app.launch()
+        XCTAssertTrue(app.buttons["Kanto Demo"].waitForExistence(timeout: 20)); shot("01-games")
+        tap(app.buttons["Kanto Demo"])
+        XCTAssertTrue(app.buttons["pad-a"].waitForExistence(timeout: 10)); shot("02-play")
+        app.buttons["pad-a"].press(forDuration: 0.3)
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(1); shot("03-play-sideways")
+        XCUIDevice.shared.orientation = .portrait; sleep(1)
+        tap(app.buttons["pad-fast"]); shot("04-fast-forward"); app.buttons["pad-fast"].tap()
+        tap(app.buttons["pad-menu"])
+        tap(app.buttons["save-1"]); shot("05-menu")
+        tap(app.buttons["Cheats"])
+        XCTAssertTrue(app.switches["Walk through walls"].waitForExistence(timeout: 20) || app.staticTexts["Give me any item"].waitForExistence(timeout: 5)); shot("06-cheats")
+        tap(app.buttons["Give me any item"]); shot("07-items")
+        tap(app.staticTexts["Master Ball"]); shot("08-cheats-added")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["load-1"])
+        XCTAssertTrue(app.buttons["pad-menu"].waitForExistence(timeout: 8)); app.buttons["pad-menu"].tap()
+        app.swipeUp(); tap(app.buttons["Back to games"])
+        XCTAssertTrue(app.navigationBars["Games"].waitForExistence(timeout: 8)); shot("09-games-after")
+        tap(app.buttons["Add games"]); tap(app.buttons["Copy from my repo"]); shot("10-repo")
+        tap(app.buttons["Done"])
+        tap(app.buttons["Settings"]); shot("11-settings"); tap(app.buttons["Done"])
+        XCUIDevice.shared.press(.home); sleep(1); app.activate()
+        XCTAssertTrue(app.navigationBars["Games"].waitForExistence(timeout: 8))
+    }
+}

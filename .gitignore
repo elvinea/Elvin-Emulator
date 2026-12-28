@@ -1,0 +1,14 @@
+*.xcodeproj
+App/Info.plist
+build/
+Payload/
+*.ipa
+.DS_Store
+# games never belong in this repo (the tiny test program is ours)
+*.gba
+*.gb
+*.gbc
+*.zip
+*.sav
+!Tests/engine/testrom.gba
+!App/Resources/testrom.gba

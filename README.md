@@ -1,0 +1,30 @@
+# Elvin Emulator
+
+A Game Boy Advance, Game Boy and Game Boy Color emulator for iPhone. It copies games from your own private GitHub repo and has the cheats built in. The engine is [mGBA](https://github.com/mgba-emu/mgba) 0.10.5.
+
+**No games live in this repo.** Keep them in a separate private repo, and only use games you own.
+
+## Install
+1. Actions tab > latest green **Build IPA** run > download **ElvinEmulator-unsigned-ipa** and unzip it.
+2. Install the `.ipa` with Sideloadly.
+
+## Copy your games
+1. Upload `.zip`, `.gba`, `.gb` or `.gbc` files to your private games repo. `.sav` and mGBA `.cheats` files with the same name as the game are copied too, unless the phone already has its own.
+2. On GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens. Choose only the games repo, with **Contents: Read-only**.
+3. In the app: **+** > **Copy from my repo**, paste the key, **Connect**.
+
+## Controllers
+A and B match, X is also B, Y is Start, View/Options is Select, L and R match, and holding the right trigger fast-forwards. The Menu button opens the game menu.
+
+## What's where
+| Folder | What it is |
+|---|---|
+| `App` | The SwiftUI app |
+| `App/Resources` | Cheat library and its code |
+| `Core/bridge` | The small C layer between the app and mGBA |
+| `Core/mgba` | mGBA source, unchanged and trimmed to what's needed (MPL 2.0) |
+| `Tests/engine/run.sh` | Engine checks, using a tiny original test program |
+| `Tests/cheats/run.sh` | Loads every bundled cheat into the engine |
+| `tools` | Rebuilds the cheat library |
+
+Cheat sources: addresses from the [pret](https://github.com/pret) projects' symbol maps, and codes from the [libretro database](https://github.com/libretro/libretro-database).
