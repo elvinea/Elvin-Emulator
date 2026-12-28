@@ -21,13 +21,13 @@ struct LibraryView: View {
             .navigationTitle("Games")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
+                    Button { showSettings = true } label: { Image(systemName: "gearshape").foregroundStyle(Color.accentColor) }.accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { showRepo = true } label: { Label("Copy from a repo", systemImage: "arrow.down.circle") }
                         Button { picking = true } label: { Label("Add from Files", systemImage: "folder") }
-                    } label: { Image(systemName: "plus") }.accessibilityLabel("Add games")
+                    } label: { Image(systemName: "plus").foregroundStyle(Color.accentColor) }.accessibilityLabel("Add games")
                 }
             }
         }
