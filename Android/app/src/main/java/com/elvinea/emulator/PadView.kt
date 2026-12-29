@@ -177,8 +177,8 @@ class PadView(c: Context) : View(c) {
         }
         c.restore()
     }
-    private fun label(c: Canvas, t: String, b: Box, size: Float, s: Float) {
-        ink.textSize = size; ink.color = grey(255, maxOf(s, 0.45f))
+    private fun label(c: Canvas, t: String, b: Box, size: Float, s: Float, hue: Int = 0xFFFFFF) {
+        ink.textSize = size; ink.color = tint(hue, maxOf(s, 0.45f))
         c.drawText(t, b.cx, b.cy - (ink.ascent() + ink.descent()) / 2, ink)
     }
 
