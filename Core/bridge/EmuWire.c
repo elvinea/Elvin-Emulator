@@ -37,7 +37,7 @@ typedef struct { uint32_t a, b; } Gap;
 struct EmuWire {
 	pthread_mutex_t m;
 	pthread_t io, gather, pump;
-	bool host, over, pumping, gathered, wake, ipv4only;
+	bool host, over, pumping, gathered, wake, ipv4only, near;
 	int sock, status, sys;
 	uint16_t port;
 	char gateway[64], name[32];
@@ -609,6 +609,7 @@ static void shutDoor(EmuWire* w) {
 
 static void* gatherer(void* v) {
 	EmuWire* w = v;
+	if (w->near) { pthread_mutex_lock(&w->m); w->gathered = true; pthread_mutex_unlock(&w->m); return NULL; }
 	const char* def[2][2] = { { "stun.cloudflare.com", "3478" }, { "stun.l.google.com", "19302" } };
 	char mineStun[2][64]; char mineports[2][8];
 #ifdef EMU_WIRE_TEST
@@ -718,7 +719,7 @@ static void* line(void* v) {
 		}
 		if (w->status != EMU_WIRE_CONNECTED) {
 			if (t - w->asked > (w->answered && t - w->answered < 20000 && (w->symmetric || same(&w->seen[0], &w->seen[1])) ? 15000 : 500)) askStun(w);
-			if (w->status == EMU_WIRE_PREPARING && ((w->gathered && (w->seen[0].port && w->seen[1].port)) || t - w->born > (w->answered ? 7000 : 9000) || (w->gathered && t - w->born > 4000))) w->status = EMU_WIRE_READY;
+			if (w->status == EMU_WIRE_PREPARING && ((w->gathered && (w->seen[0].port && w->seen[1].port)) || t - w->born > (w->answered ? 7000 : 9000) || (w->gathered && t - w->born > (w->near ? 200 : 4000)))) w->status = EMU_WIRE_READY;
 			if (w->cands && t - w->knocked > (t - w->eager < 30000 ? 200 : 1000)) knock(w);
 		} else {
 			transmit(w);
@@ -786,6 +787,7 @@ EmuWire* emu_wire_open(const char* invite, const char* gateway, int system, cons
 	pthread_mutex_init(&w->m, NULL);
 	w->sock = -1; w->host = !invite; w->sys = system; w->born = w->eager = ms(); w->cwnd = 24;
 	w->sb = malloc(RING); w->rb = malloc(RING);
+	w->near = !strcmp(gateway, "near");
 	strncpy(w->gateway, gateway, sizeof w->gateway - 1);
 	struct in_addr x; if (inet_pton(AF_INET, w->gateway, &x) != 1) w->gateway[0] = 0;
 	strncpy(w->name, name, sizeof w->name - 1);

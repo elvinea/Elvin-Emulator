@@ -97,6 +97,8 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
     class Peer(val id: String, val name: String, val blue: Boolean)
     sealed interface Phase { data object Idle : Phase; data object Hosting : Phase; data object Inviting : Phase; data object Looking : Phase; class Calling(val name: String) : Phase; class Asked(val name: String, val title: String) : Phase; class Starting(val name: String) : Phase; data object Running : Phase; class Ended(val why: String) : Phase }
     companion object {
+        /** For tests: don't ask the router or the internet anything. */
+        var near = false
         /** The one waiting for a reply link, if any. */
         var inviting: LinkSession? = null; private set
         const val SERVICE = "_gameshelf._tcp"; const val PORT = 47815
@@ -215,7 +217,7 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
     private fun reach(invite: String?) {
         link = null; doors = 0; slow = false; replied = false
         // The router's address, so the app can ask it to let the other phone in
-        val gate = runCatching { val m = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager; m.getLinkProperties(m.activeNetwork)?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address && !it.gateway!!.isAnyLocalAddress }?.gateway?.hostAddress }.getOrNull() ?: ""
+        val gate = if (near) "near" else runCatching { val m = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager; m.getLinkProperties(m.activeNetwork)?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address && !it.gateway!!.isAnyLocalAddress }?.gateway?.hostAddress }.getOrNull() ?: ""
         val f = FarWire.open(invite, gate, if (rom.isDs) 3 else if (rom.system == "GBA") 2 else 1, name) ?: return finish("That invite couldn't be read. Ask for a new one.")
         far = f
         farWatch = scope.launch(Dispatchers.Main) {

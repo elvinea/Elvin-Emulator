@@ -38,7 +38,8 @@ final class WalkthroughTests: XCTestCase {
         tap(app.buttons["Slot 1, Empty"].exists ? app.buttons["Back up"] : app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Slot 1'")).firstMatch); XCTAssertTrue(app.buttons["Play from here"].waitForExistence(timeout: 5)); shot("11-slot")
         tap(app.buttons["Play from here"]); XCTAssertTrue(app.buttons["pad-a"].waitForExistence(timeout: 10)); quit()
         tap(app.buttons["Back up"]); XCTAssertTrue(app.buttons["The game's save (.sav)"].waitForExistence(timeout: 5)); shot("12-back-up"); tap(app.buttons["The game's save (.sav)"]); sleep(2); shot("13-share")
-        app.swipeDown(velocity: .fast); if app.buttons["Close"].exists { app.buttons["Close"].firstMatch.tap() } else if app.buttons["header.closeButton"].exists { app.buttons["header.closeButton"].tap() }
+        for _ in 0..<4 where !app.buttons["Restore"].isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.903, dy: 0.126)).tap(); sleep(3) }
+        if app.buttons["Close"].exists { app.buttons["Close"].firstMatch.tap() } else if app.buttons["header.closeButton"].exists { app.buttons["header.closeButton"].tap() }
         tap(app.buttons["Restore"]); XCTAssertTrue(app.buttons["From a link"].waitForExistence(timeout: 5)); shot("14-restore"); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap(); if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap() }
         tap(app.buttons["link"]); XCTAssertTrue(app.buttons["Host"].waitForExistence(timeout: 8)); shot("15-link")
         tap(app.buttons["Host"]); shot("16-hosting"); tap(app.buttons["Cancel"].firstMatch); tap(app.buttons["Join"]); shot("17-joining"); tap(app.buttons["Cancel"].firstMatch)

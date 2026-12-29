@@ -149,7 +149,7 @@ enum { EMU_WIRE_PREPARING, EMU_WIRE_READY, EMU_WIRE_CONNECTED };
 /// ONLINE: found this phone's address. DOOR: the router let us open a way in. STRICT: this network gives a different way in to everyone, so
 /// hosting here only works if the other end is open. SHARED: the address is shared with other customers. SIX: has a newer kind of address too.
 enum { EMU_WIRE_ONLINE = 1, EMU_WIRE_DOOR = 2, EMU_WIRE_STRICT = 4, EMU_WIRE_SHARED = 8, EMU_WIRE_SIX = 16 };
-/// NULL `invite` to host. `gateway` is the router's address if known, or "". NULL if the invite makes no sense.
+/// NULL `invite` to host. `gateway` is the router's address if known, or "". "near" asks nobody outside anything, for tests. NULL if the invite makes no sense.
 EmuWire* _Nullable emu_wire_open(const char* _Nullable invite, const char* _Nonnull gateway, int system, const char* _Nonnull name);
 int emu_wire_status(EmuWire* _Nonnull w);
 int emu_wire_doors(EmuWire* _Nonnull w);

@@ -21,4 +21,12 @@ adb pull /sdcard/Android/data/com.elvinea.emulator/shots /tmp/out/shots || true
 adb uninstall com.elvinea.emulator > /dev/null; adb install /tmp/GameShelf.apk && adb shell am start -W -n com.elvinea.emulator/.MainActivity && sleep 4
 adb exec-out screencap -p > /tmp/out/release.png
 adb shell pidof com.elvinea.emulator || { echo "release build is not running"; exit 1; }
+# Asking the router and the internet can freeze the simulated phone itself, so that goes last and only gets reported
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk > /dev/null 2>&1 || { adb uninstall com.elvinea.emulator; adb install -t app/build/outputs/apk/debug/app-debug.apk; }
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+( while sleep 5; do date; uptime; ps -eo pid,stat,pcpu,etime,comm | grep -i qemu; done > /tmp/out/host.txt ) & W=$!
+T=150; adb shell am instrument -w -e outside yes -e class com.elvinea.emulator.AppTest#invitesOutside com.elvinea.emulator.test/androidx.test.runner.AndroidJUnitRunner > /tmp/out/outside.txt 2>&1
+T=20; adb shell uptime >> /tmp/out/outside.txt 2>&1 || { echo "the simulated phone froze" >> /tmp/out/outside.txt; pkill -9 qemu; }
+adb logcat -d 2>/dev/null | grep -E "INVITE|DEBUG  |System.err" | tail -60 >> /tmp/out/outside.txt
+kill $W
 grep -q "^OK (" /tmp/out/tests.txt

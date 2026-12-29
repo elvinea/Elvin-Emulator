@@ -211,7 +211,10 @@ class AppTest {
     }
 
     /** An invite, end to end, on one phone. */
-    @Test fun invites() {
+    @Test fun invites() { LinkSession.near = true; invite() }
+    /** The same, asking the router and the internet too. Run by itself, last: see ci-test.sh. */
+    @Test fun invitesOutside() { org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("outside") == "yes"); LinkSession.near = false; invite() }
+    private fun invite() {
         val a = putLink("Far A.gba"); val b = putLink("Far B.gba"); Prefs.of(c).edit().putString("linkName", "James").apply()
         lateinit var host: LinkSession; lateinit var guest: LinkSession; val scope = kotlinx.coroutines.MainScope(); val ready = java.util.concurrent.CountDownLatch(2)
         fun until(s: Int, f: () -> Boolean): Boolean { val t = SystemClock.uptimeMillis(); while (SystemClock.uptimeMillis() - t < s * 1000) { var ok = false; ins.runOnMainSync { ok = f() }; if (ok) return true; SystemClock.sleep(30) }; return false }
@@ -275,7 +278,7 @@ class AppTest {
         leave(s); shot("10-game-played"); assertTrue(Game("Kanto Demo.gba").auto.exists)
         ui.onNodeWithTag("slot-1").performClick(); await(hasText("Play from here")); shot("11-slot"); tap("Play from here"); await(hasTestTag("pad")); SystemClock.sleep(800); leave(s)
         tap("Back up"); await(hasText("The game's save (.sav)")); shot("12-back-up"); tap("Cancel"); tap("Restore"); await(hasText("From a link")); shot("13-restore"); tap("Cancel")
-        tap("Link up"); await(hasText("With another phone")); shot("14-link"); tap("Host"); await(hasText("Waiting for someone to join")); shot("15-hosting"); ui.onNodeWithContentDescription("Back").performClick(); tap("Host online"); await(hasText("Send the link")); shot("15b-inviting"); ui.onNodeWithContentDescription("Back").performClick()
+        tap("Link up"); await(hasText("With another phone")); shot("14-link"); tap("Host"); await(hasText("Waiting for someone to join")); shot("15-hosting"); ui.onNodeWithContentDescription("Back").performClick(); LinkSession.near = true; tap("Host online"); await(hasText("Send the link")); shot("15b-inviting"); ui.onNodeWithContentDescription("Back").performClick()
         tap("Join"); await(hasText("Can't see them?")); shot("16-joining"); ui.onNodeWithContentDescription("Back").performClick()
         await(hasText("Host")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Hyrule Demo")); tap("Hyrule Demo"); await(hasTestTag("pad")); SystemClock.sleep(1500); shot("17-two-games")
         touch(s, Key.SWAP); s.onActivity { assertEquals(1, pad(it).chosen) }; shot("18-other-game")
