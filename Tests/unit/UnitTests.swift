@@ -143,6 +143,15 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(CheatList(game: g, rom: list.rom).sets.map(\.n).sorted(), ["Mine", "Walk Through Walls"])
     }
 
+    @MainActor func testCodesFromTheWeb() throws {
+        let g = putDS("Web Codes.nds"), list = CheatList(game: g, rom: try Rom.load(g))
+        let f = CheatEngine.shared.find("<h3>Walk Through Walls:</h3><p>94000130 FCFF0000<br>12060C20 00002000</p><p>Call 0800 123456</p>", sys: "NDS")
+        XCTAssertEqual(f.map(\.n), ["Walk Through Walls"]); XCTAssertEqual(f.first?.l.count, 2)
+        XCTAssertTrue(list.take(CheatEngine.shared.addFound(list.sets, f, sys: "NDS"))); XCTAssertEqual(list.sets.first?.on, false)
+        XCTAssertEqual(CheatEngine.shared.fileLink("github.com/a/b/blob/m/c.txt")?.absoluteString, "https://raw.githubusercontent.com/a/b/m/c.txt")
+        XCTAssertNotNil(CheatEngine.shared.searchLink("Pokémon Platinum", sys: "NDS"))
+    }
+
     func testReleases() throws {
         let j = #"[{"assets":[{"id":7,"name":"Pokemon.Platinum.zip","size":9,"digest":"sha256:ab","updated_at":"2026-01-01T00:00:00Z","state":"uploaded"},{"id":8,"name":"notes.txt","size":1,"digest":null}]},{"assets":[{"id":9,"name":"pokemon.platinum.ZIP","size":9}]},{"assets":[]}]"#
         let f = try GameRepo.parseReleases(Data(j.utf8))

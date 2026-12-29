@@ -11,27 +11,40 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private enum class Tool { LIST, ITEM, WILD, OWN }
+private enum class Tool { LIST, ITEM, WILD, OWN, WEB }
 private const val PUBLISHED = "Published codes"
 
 @Composable
 fun CheatPages(list: CheatList, back: () -> Unit) {
     val c = LocalContext.current
     var tool by remember { mutableStateOf(Tool.LIST) }
-    LaunchedEffect(list) { if (list.match == null) list.match = withContext(Dispatchers.Default) { CheatEngine.start(c); runCatching { CheatEngine.match(list.rom) }.getOrNull() } ?: CheatMatch("none", "The cheat library couldn't be opened. You can still paste your own codes below.", emptyList(), emptyList(), emptyList(), 0, false, "") }
+    LaunchedEffect(list) { if (list.match == null) list.match = withContext(Dispatchers.Default) { CheatEngine.start(c); runCatching { CheatEngine.match(list.rom) }.getOrNull() } ?: CheatMatch("", "none", "The cheat library couldn't be opened. You can still paste your own codes below.", emptyList(), emptyList(), emptyList(), 0, false, "") }
     val home = { tool = Tool.LIST }
     when (tool) {
         Tool.LIST -> Cheats(list, back) { tool = it }
         Tool.ITEM -> ItemPicker(list, home)
         Tool.WILD -> WildPicker(list, home)
         Tool.OWN -> OwnCode(list, home)
+        Tool.WEB -> WebCodes(list, home)
     }
     list.error?.let { Note(it) { list.error = null } }
 }
@@ -65,6 +78,7 @@ private fun Cheats(list: CheatList, back: () -> Unit, open: (Tool) -> Unit) {
                         if (m.note.isNotEmpty()) item { Card2(m.note, m.kind.startsWith("hack")) }
                         if (m.items.isNotEmpty()) item { ListItem({ Text("Give me any item") }, Modifier.clickable { open(Tool.ITEM) }) }
                         if (m.species.isNotEmpty()) item { ListItem({ Text("Choose the next wild Pokémon") }, Modifier.clickable { open(Tool.WILD) }) }
+                        item { ListItem({ Text("Get codes from the web") }, Modifier.clickable { open(Tool.WEB) }) }
                         item { ListItem({ Text("Add your own code") }, Modifier.clickable { open(Tool.OWN) }) }
                         if (mine.isNotEmpty()) item { Heading("Added by you") }
                         items(mine, key = { "mine:" + it.name }) { s ->
@@ -143,5 +157,77 @@ private fun OwnCode(list: CheatList, back: () -> Unit) {
             Text("Paste it as you found it. " + if (list.rom.isDs) "DS games use Action Replay codes: pairs of 8 letters and numbers." else "GameShark, Action Replay, Code Breaker and Game Genie codes are recognised for you.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button({ if (list.take(CheatEngine.addOwn(list.sets, name, code, list.rom.system))) back() }, enabled = code.isNotBlank()) { Text("Add code") }
         }
+    }
+}
+
+private const val WEB_LIMIT = 8 shl 20
+private fun InputStream.upTo(limit: Int): ByteArray {
+    val o = ByteArrayOutputStream(); val b = ByteArray(1 shl 16)
+    while (true) { val n = read(b); if (n < 0) return o.toByteArray(); o.write(b, 0, n); if (o.size() > limit) throw Problem("That's too big to be a list of codes.") }
+}
+private fun fetchPage(typed: String): String {
+    val url = try { URL(CheatEngine.fileLink(typed)) } catch (e: java.net.MalformedURLException) { throw Problem("That doesn't look like a link.") }
+    if (url.protocol != "https" || !url.host.contains('.')) throw Problem("That doesn't look like a link.")
+    try {
+        val c = url.openConnection() as HttpURLConnection
+        c.connectTimeout = 20000; c.readTimeout = 30000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) ElvinEmulator")
+        try {
+            if (c.responseCode == 404) throw Problem("There's nothing at that link.")
+            if (c.responseCode != 200) throw Problem("That site wouldn't let the app read the page. Open it in your browser, copy the codes and use Paste instead.")
+            return String(c.inputStream.use { it.upTo(WEB_LIMIT) })
+        } finally { c.disconnect() }
+    } catch (e: IOException) { throw Problem("Couldn't open that link. Check it and your connection.") }
+}
+
+/** Finds codes on a web page, in a file or in copied text, and adds the ones you tick. */
+@Composable
+private fun WebCodes(list: CheatList, back: () -> Unit) {
+    val c = LocalContext.current; val web = LocalUriHandler.current; val clip = LocalClipboardManager.current; val scope = rememberCoroutineScope()
+    var link by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf(emptyList<CheatEngine.Found>()) }
+    var ticked by remember { mutableStateOf(emptySet<CheatEngine.Found>()) }
+    var q by remember { mutableStateOf("") }
+    val title = (list.match?.title?.substringBefore(" (") ?: "").ifEmpty { list.game.title }
+    fun use(get: () -> String) { if (!busy) scope.launch {
+        busy = true; problem = null
+        withContext(Dispatchers.IO) { runCatching { CheatEngine.find(get(), list.rom.system) } }
+            .onSuccess { if (it.isEmpty()) problem = "No ${if (list.rom.isDs) "Action Replay" else "cheat"} codes for this kind of game were found there."; ticked = if (it.size == 1) it.toSet() else emptySet(); found = it }
+            .onFailure { problem = (it as? Problem)?.message ?: "That couldn't be read." }
+        busy = false
+    } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) use { String(c.contentResolver.openInputStream(u)!!.use { it.upTo(WEB_LIMIT) }) } }
+    if (found.isNotEmpty()) Titled("${found.size} found", { found = emptyList(); q = "" }, {
+        TextButton({ if (list.take(CheatEngine.addFound(list.sets, found.filter { it in ticked }, list.rom.system))) back() }, enabled = ticked.isNotEmpty()) { Text(if (ticked.isEmpty()) "Add" else "Add ${ticked.size}") }
+    }) { inset ->
+        val shown = remember(found, q) { found.filter { it.name.contains(q.trim(), true) } }
+        Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding()).imePadding()) {
+            if (found.size > 10) SearchBox(q, "Search these codes") { q = it }
+            LazyColumn(contentPadding = PaddingValues(bottom = inset.calculateBottomPadding() + 16.dp)) {
+                item { Hint("They're added switched off. Check the page was for your version of the game, and make a save state before trying one.") }
+                item { TextButton({ ticked = if (ticked.size == shown.size) emptySet() else shown.toSet() }, Modifier.padding(horizontal = 4.dp)) { Text(if (ticked.size == shown.size) "Untick all" else "Tick all") } }
+                items(shown) { f ->
+                    ListItem({ Text(f.name.ifEmpty { "Unnamed code" }) }, Modifier.clickable { ticked = if (f in ticked) ticked - f else ticked + f }, leadingContent = { Checkbox(f in ticked, null) },
+                        supportingContent = { Text(f.lines.take(2).joinToString("  ") + if (f.lines.size > 2) "  and ${f.lines.size - 2} more" else "", fontFamily = FontFamily.Monospace) })
+                }
+            }
+        }
+    } else Titled("Codes from the web", back) { inset ->
+        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = inset) { item {
+            problem?.let { Card2(it, true) }
+            Button({ web.openUri(CheatEngine.searchLink(title, list.rom.system)) }, Modifier.fillMaxWidth().padding(16.dp, 8.dp)) { Text("Search for $title codes") }
+            Hint("Opens in your browser. When you find a page with codes, copy its link, or copy the codes themselves, and come back here.")
+            Heading("Use a link")
+            OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Link to the page or file") }, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri))
+            Button({ use { fetchPage(link) } }, Modifier.padding(16.dp, 8.dp), enabled = link.isNotBlank() && !busy) { Text(if (busy) "Looking…" else "Get codes") }
+            Heading("Or use copied text or a file")
+            Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({ val t = clip.getText()?.text.orEmpty(); use { t } }, enabled = !busy) { Text("Paste") }
+                FilledTonalButton({ pick.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Choose a file") }
+            }
+            Hint("Works with web pages, plain lists, RetroArch .cht files and mGBA .cheats files.")
+        } }
     }
 }

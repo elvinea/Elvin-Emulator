@@ -40,6 +40,7 @@ final class WalkthroughTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait; sleep(1)
         tap(app.buttons["pad-menu"]); shot("24-ds-menu"); tap(app.buttons["Cheats"])
         XCTAssertTrue(app.buttons["Add your own code"].waitForExistence(timeout: 20)); shot("25-ds-cheats")
+        tap(app.buttons["Get codes from the web"]); shot("27-web-codes"); tap(app.buttons["Close"])
         tap(app.navigationBars["Cheats"].buttons.element(boundBy: 0))
         tap(app.buttons["Keep playing"]); tap(app.buttons["pad-menu"]); app.swipeUp(); tap(app.buttons["Back to games"]); shot("26-games-ds")
         tap(app.buttons["Add games"]); tap(app.buttons["Copy from a repo"]); shot("10-repos")

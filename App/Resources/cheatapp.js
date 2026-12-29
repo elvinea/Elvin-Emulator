@@ -37,3 +37,29 @@ function addOwn(js,name,text,sys){const s=JSON.parse(js),r=tidy(text,sys);if(!r.
 function addItem(js,jr,id,name,qty){const s=JSON.parse(js),g=known(JSON.parse(jr));const slot=freeSlot(g.i,s);if(!slot)return JSON.stringify({error:'All '+g.i.max+' slots are used. Remove an item cheat first.'});
   const gba=g.s==='GBA';s.push({n:(gba?'PC':'Bag')+' slot '+slot+': '+name+' x'+qty,on:true,t:g.i.t||'',l:itemLines(g.i,slot,id,qty)});return JSON.stringify({sets:s})}
 function addWild(js,jr,id,name,lv){const s=JSON.parse(js).filter(x=>!x.n.startsWith('Wild: ')),g=known(JSON.parse(jr)),L=g.w.k==='g2'?0:Math.max(2,Math.min(100,lv));s.push({n:'Wild: '+name+(L?' Lv '+L:''),on:true,t:'',l:wildLines(g.w,id,L)});return JSON.stringify({sets:s})}
+
+/* Finds the codes in whatever came off the web: a page's HTML, a RetroArch .cht, an mGBA .cheats, a cheat database XML or a plain list.
+   The line above a code is taken as its name. */
+function findCodes(raw,sys){let t=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');const out=[],ent={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'-',mdash:'-',rsquo:"'",lsquo:"'",eacute:'é'};
+  const un=s=>s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi,(m,e)=>{if(e[0]!=='#')return ent[e.toLowerCase()]||m;const c=/^#x/i.test(e)?parseInt(e.slice(2),16):+e.slice(1);return c>31&&c<0x110000?String.fromCodePoint(c):' '});
+  const add=(n,l)=>{if(l.length)out.push({n:un(n).replace(/\s+/g,' ').trim().replace(/^[-*•#\s]+/,'').replace(/[\s:=\-–]+$/,'').slice(0,90),l})};
+  if(/^\s*cheats\s*=/m.test(t)&&/cheat\d+_code/.test(t)){const d={},c={};for(const m of t.matchAll(/^\s*cheat(\d+)_(desc|code)\s*=\s*"?(.*?)"?\s*$/gm))(m[2]==='desc'?d:c)[m[1]]=m[3];
+    for(const i in c){const r=tidy(c[i],sys);if(!r.bad.length)add(d[i]||'',r.good)}return JSON.stringify(out.slice(0,3000))}
+  if(/<\/?[a-z][^>]*>/i.test(t))t=t.replace(/<!--[\s\S]*?-->/g,'').replace(/<(script|style|head|nav|footer|noscript|svg)\b[\s\S]*?<\/\1\s*>/gi,'\n').replace(/<\/?(b|i|em|strong|span|a|u|font|small|code|sup|sub|mark)\b[^>]*>/gi,'').replace(/<[^>]*>/g,'\n');
+  let name='',cur=[],gap=false;const flush=()=>{if(cur.length){add(name,cur);cur=[];name=''}};
+  const code=l=>{let x=l.replace(/[\u00A0\u2009\u202F]/g,' ').trim();if(!/\d/.test(x)||x.length<6||x.length>4000)return null;
+    const r=tidy(x,sys);return r.good.length&&!r.bad.length&&(sys==='NDS'||sys==='GBA'||/[0-9A-F]{8}|-/i.test(x))?r.good:null};
+  for(const rawLine of t.split('\n')){const l=un(rawLine).trim();if(!l){gap=true;continue}
+    if(/^!(disabled|reset|GSAv1|PARv3)/i.test(l))continue;
+    let c=code(l),head='';
+    if(!c){const m=l.match(/^(.{2,80}?)\s*[:=–]\s*([0-9A-F][0-9A-F :+\-]{7,})$/i);if(m&&(c=code(m[2])))head=m[1]}
+    if(c){if(head){flush();name=head}cur.push(...c)}
+    else{flush();if(/[A-Za-z]{2}/.test(l)&&l.length<=140)name=l}
+    gap=false}
+  flush();
+  const seen=new Set();return JSON.stringify(out.filter(c=>{const k=c.l.join();if(seen.has(k))return false;seen.add(k);return true}).slice(0,3000))}
+/* adds picked codes to the game, switched off, so nothing changes until you choose it */
+function addFound(js,jp,sys){const s=JSON.parse(js),names=new Set(s.map(x=>x.n));for(const c of JSON.parse(jp)){let n=c.n||'Code from the web';const b=n;for(let i=2;names.has(n);i++)n=b+' '+i;names.add(n);s.push({n,on:false,t:typeFor(c.l,sys,''),l:c.l})}return JSON.stringify({sets:s})}
+const searchFor=(title,sys)=>'https://www.google.com/search?q='+encodeURIComponent(title+(sys==='NDS'?' DS Action Replay codes':sys==='GBA'?' GBA GameShark Action Replay codes':' Game Boy GameShark Game Genie codes'));
+/* a GitHub page link becomes the file itself */
+const fileLink=u=>{u=u.trim();if(!/^[a-z]+:\/\//i.test(u))u='https://'+u;return u.replace(/^http:/i,'https:').replace(/^https:\/\/github\.com\/([^\/]+)\/([^\/]+)\/(blob|raw)\//i,'https://raw.githubusercontent.com/$1/$2/')};

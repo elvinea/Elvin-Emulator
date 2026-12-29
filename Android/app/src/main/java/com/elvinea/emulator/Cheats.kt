@@ -16,7 +16,7 @@ data class CheatSet(val name: String, val on: Boolean, val type: String, val lin
     companion object { fun from(o: JSONObject) = CheatSet(o.getString("n"), o.getBoolean("on"), o.optString("t"), o.getJSONArray("l").let { a -> (0 until a.length()).map(a::getString) }) }
 }
 class Named(val id: Int, val name: String)
-class CheatMatch(val kind: String, val note: String, val cheats: List<Cheat>, val items: List<Named>, val species: List<Named>, val itemMax: Int, val wildLevel: Boolean, val wildHelp: String)
+class CheatMatch(val title: String, val kind: String, val note: String, val cheats: List<Cheat>, val items: List<Named>, val species: List<Named>, val itemMax: Int, val wildLevel: Boolean, val wildHelp: String)
 
 /** The cheat library. It's the same JavaScript as the iPhone app and desktop cheat loader, so all three write identical files. */
 object CheatEngine {
@@ -50,7 +50,7 @@ object CheatEngine {
         val o = JSONObject(call("match", info.toString()) ?: return null)
         fun named(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { Named(it.getInt(0), it.getString(1)) } } }
         val cs = o.getJSONArray("cheats")
-        return CheatMatch(o.getString("kind"), o.getString("note"), (0 until cs.length()).map { i -> cs.getJSONObject(i).let { Cheat(it.getString("n"), it.getString("c"), it.optString("d"), it.optInt("p"), it) } },
+        return CheatMatch(o.getString("title"), o.getString("kind"), o.getString("note"), (0 until cs.length()).map { i -> cs.getJSONObject(i).let { Cheat(it.getString("n"), it.getString("c"), it.optString("d"), it.optInt("p"), it) } },
             named("items"), named("species"), o.getInt("itemMax"), o.getBoolean("wildLevel"), o.getString("wildHelp"))
     }
     fun parse(t: String, sys: String): List<CheatSet>? = try { call("parse", t, sys)?.let { sets(JSONArray(it)) } } catch (e: Exception) { null }
@@ -63,6 +63,11 @@ object CheatEngine {
         return if (o.has("sets")) Added(sets(o.getJSONArray("sets")), null) else Added(null, o.optString("error"))
     }
     fun addOwn(s: List<CheatSet>, name: String, code: String, sys: String) = added(call("addOwn", text(s), name, code, sys))
+    data class Found(val name: String, val lines: List<String>)
+    fun find(text: String, sys: String): List<Found> = JSONArray(call("findCodes", text, sys) ?: "[]").let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> Found(o.getString("n"), o.getJSONArray("l").let { l -> (0 until l.length()).map(l::getString) }) } } }
+    fun addFound(s: List<CheatSet>, f: List<Found>, sys: String) = added(call("addFound", text(s), JSONArray(f.map { JSONObject().put("n", it.name).put("l", JSONArray(it.lines)) }).toString(), sys))
+    fun searchLink(title: String, sys: String) = call("searchFor", title, sys) ?: ""
+    fun fileLink(typed: String) = call("fileLink", typed) ?: ""
     fun addItem(s: List<CheatSet>, rom: Rom, i: Named, qty: Int) = added(call("addItem", text(s), JSONObject(rom.info as Map<*, *>).toString(), i.id, i.name, qty))
     fun addWild(s: List<CheatSet>, rom: Rom, m: Named, level: Int) = added(call("addWild", text(s), JSONObject(rom.info as Map<*, *>).toString(), m.id, m.name, level))
 }

@@ -16,6 +16,7 @@ struct CheatsList: View {
     @ObservedObject var list: CheatList
     @State private var search = ""
     @State private var showCode = false
+    @State private var showWeb = false
 
     /// Entries in the file that aren't a library cheat: items, wild Pokémon, pasted codes, imports.
     private var mine: [CheatSet] {
@@ -44,7 +45,10 @@ struct CheatsList: View {
                             if !m.species.isEmpty { NavigationLink { WildPicker(list: list, match: m) } label: { Label("Choose the next wild Pokémon", systemImage: "leaf") } }
                         }
                     }
-                    Section { Button { showCode = true } label: { Label("Add your own code", systemImage: "plus") } }
+                    Section {
+                        Button { showWeb = true } label: { Label("Get codes from the web", systemImage: "globe") }
+                        Button { showCode = true } label: { Label("Add your own code", systemImage: "plus") }
+                    }
                     if !mine.isEmpty {
                         Section("Added by you") {
                             ForEach(mine) { s in
@@ -89,7 +93,8 @@ struct CheatsList: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { if list.onCount > 0 { Button("All off") { list.allOff() } } } }
         .task { await list.findMatch() }
         .sheet(isPresented: $showCode) { OwnCode(list: list) }
-        .alert("Cheats", isPresented: Binding(get: { list.error != nil && !showCode }, set: { if !$0 { list.error = nil } })) { Button("OK") {} } message: { Text(list.error ?? "") }
+        .sheet(isPresented: $showWeb) { WebCodes(list: list) }
+        .alert("Cheats", isPresented: Binding(get: { list.error != nil && !showCode && !showWeb }, set: { if !$0 { list.error = nil } })) { Button("OK") {} } message: { Text(list.error ?? "") }
     }
 }
 
@@ -186,5 +191,101 @@ private struct OwnCode: View {
                 }
             }
         }
+    }
+}
+
+/// Finds codes on a web page, in a file or in copied text, and adds the ones you tick.
+private struct WebCodes: View {
+    @ObservedObject var list: CheatList
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var link = ""
+    @State private var busy = false
+    @State private var picking = false
+    @State private var problem: String?
+    @State private var found: [CheatEngine.Found] = []
+    @State private var ticked = Set<CheatEngine.Found>()
+    @State private var search = ""
+
+    private var title: String { list.match?.title.isEmpty == false ? list.match!.title.replacingOccurrences(of: #"\s*\(.*"#, with: "", options: .regularExpression) : list.game.title }
+    private var shown: [CheatEngine.Found] { search.isEmpty ? found : found.filter { $0.n.localizedCaseInsensitiveContains(search) } }
+
+    var body: some View {
+        NavigationStack {
+            Group { if found.isEmpty { ways } else { results } }
+                .navigationTitle(found.isEmpty ? "Codes from the web" : "\(found.count) found").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { if found.isEmpty { Button("Close") { dismiss() } } else { Button("Back") { found = []; ticked = []; search = "" } } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if !found.isEmpty { Button(ticked.isEmpty ? "Add" : "Add \(ticked.count)") { if list.take(CheatEngine.shared.addFound(list.sets, found.filter(ticked.contains), sys: list.rom.system)) { dismiss() } }.disabled(ticked.isEmpty) }
+                    }
+                }
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.data, .text]) { r in
+            guard case .success(let u) = r else { return }
+            let ok = u.startAccessingSecurityScopedResource()
+            defer { if ok { u.stopAccessingSecurityScopedResource() } }
+            if let d = try? Data(contentsOf: u), d.count <= WebCodes.limit { use(d) } else { problem = "That file couldn't be read, or it's too big to be a list of codes." }
+        }
+    }
+
+    private var ways: some View {
+        Form {
+            if let problem { Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
+            Section {
+                Button { if let u = CheatEngine.shared.searchLink(title, sys: list.rom.system) { openURL(u) } } label: { Label("Search for \(title) codes", systemImage: "magnifyingglass") }
+            } footer: { Text("Opens in your browser. When you find a page with codes, copy its link, or copy the codes themselves, and come back here.") }
+            Section("Use a link") {
+                TextField("Link to the page or file", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                Button { Task { await fetch() } } label: { HStack { Text("Get codes"); if busy { Spacer(); ProgressView() } } }.disabled(busy || link.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            Section {
+                PasteButton(payloadType: String.self) { t in Task { @MainActor in use(Data((t.first ?? "").utf8)) } }
+                Button { picking = true } label: { Label("Choose a file", systemImage: "folder") }
+            } header: { Text("Or use copied text or a file") } footer: { Text("Works with web pages, plain lists, RetroArch .cht files and mGBA .cheats files.") }
+        }
+    }
+
+    private var results: some View {
+        List {
+            Section {
+                Button(ticked.count == shown.count ? "Untick all" : "Tick all") { ticked = ticked.count == shown.count ? [] : Set(shown) }
+                ForEach(shown, id: \.self) { c in
+                    Button { if ticked.remove(c) == nil { ticked.insert(c) } } label: {
+                        HStack {
+                            Image(systemName: ticked.contains(c) ? "checkmark.circle.fill" : "circle").foregroundStyle(ticked.contains(c) ? Color.accentColor : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.n.isEmpty ? "Unnamed code" : c.n).foregroundStyle(.primary)
+                                Text(c.l.prefix(2).joined(separator: "  ") + (c.l.count > 2 ? "  and \(c.l.count - 2) more" : "")).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                    }.accessibilityAddTraits(ticked.contains(c) ? .isSelected : [])
+                }
+            } footer: { Text("They're added switched off. Check the page was for your version of the game, and make a save state before trying one.") }
+        }
+        .searchable(text: $search, prompt: "Search these codes")
+    }
+
+    private static let limit = 8 << 20
+    private func use(_ d: Data) {
+        let text = String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
+        let f = CheatEngine.shared.find(text, sys: list.rom.system)
+        problem = f.isEmpty ? "No \(list.rom.isDS ? "Action Replay" : "cheat") codes for this kind of game were found there." : nil
+        ticked = f.count == 1 ? Set(f) : []
+        found = f
+    }
+    private func fetch() async {
+        guard let u = CheatEngine.shared.fileLink(link), u.host != nil, u.scheme == "https" else { problem = "That doesn't look like a link."; return }
+        busy = true; defer { busy = false }
+        problem = nil
+        do {
+            var r = URLRequest(url: u, timeoutInterval: 30)
+            r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) ElvinEmulator", forHTTPHeaderField: "User-Agent")
+            let (d, resp) = try await URLSession.shared.data(for: r)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else { problem = code == 404 ? "There's nothing at that link." : "That site wouldn't let the app read the page. Open it in your browser, copy the codes and use Paste instead."; return }
+            guard d.count <= WebCodes.limit else { problem = "That page is too big to be a list of codes."; return }
+            use(d)
+        } catch { problem = "Couldn't open that link. Check it and your connection." }
     }
 }

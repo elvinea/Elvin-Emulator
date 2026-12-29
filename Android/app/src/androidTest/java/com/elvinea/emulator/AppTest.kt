@@ -70,6 +70,14 @@ class AppTest {
         l.toggle(w); assertTrue(l.take(CheatEngine.addOwn(l.sets, "Mine", "02000000 00000001", "NDS"))); assertFalse(l.take(CheatEngine.addOwn(l.sets, "Bad", "02000000", "NDS")))
         assertEquals(setOf("Mine", "Walk Through Walls"), CheatList(g, l.rom).sets.map { it.name }.toSet())
     }
+    @Test fun codesFromTheWeb() {
+        CheatEngine.start(c); val g = putDs("Web Codes.nds"); val l = CheatList(g, Rom.load(g))
+        val f = CheatEngine.find("<h3>Walk Through Walls:</h3><p>94000130 FCFF0000<br>12060C20 00002000</p><p>Call 0800 123456</p>", "NDS")
+        assertEquals(listOf("Walk Through Walls"), f.map { it.name }); assertEquals(2, f[0].lines.size)
+        assertTrue(l.take(CheatEngine.addFound(l.sets, f, "NDS"))); assertFalse(l.sets[0].on)
+        assertTrue(CheatEngine.find("<p>hi é</p>".repeat(60000), "NDS").isEmpty())
+        assertEquals("https://raw.githubusercontent.com/a/b/m/c.txt", CheatEngine.fileLink("github.com/a/b/blob/m/c.txt"))
+    }
     @Test fun badFiles() {
         val g = Game("junk.zip"); g.path.writeBytes(byteArrayOf(0x50, 0x4B, 3, 4, 0, 0))
         assertThrows(Problem::class.java) { Rom.load(g) }; assertThrows(Problem::class.java) { Rom.load(Game("missing.gba")) }
@@ -181,6 +189,9 @@ class AppTest {
         s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2500); shot("22-ds-sideways-big"); touch(s, Key.SWAP); touch(s, Key.SWAP); shot("23-ds-sideways")
         s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }; SystemClock.sleep(2500)
         touch(s, Key.MENU); await(hasText("Blow into the microphone")); shot("24-ds-menu"); tap("Cheats"); await(hasText("Most useful")); shot("25-ds-cheats")
+        tap("Get codes from the web"); await(hasText("Use a link")); shot("27-web-codes")
+        (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).let { m -> s.onActivity { m.setPrimaryClip(android.content.ClipData.newPlainText("x", "Rare Candy\n94000130 FFFB0000\nD2000000 00000000\n\nMax Money\n02000000 000F423F")) } }
+        ui.waitForIdle(); tap("Paste"); await(hasText("2 found")); tap("Rare Candy"); shot("28-web-found"); tap("Add 1"); await(hasText("Added by you")); await(hasText("Rare Candy"))
         ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Keep playing")); repeat(3) { ui.onNode(hasScrollAction()).performTouchInput { swipeUp() } }; tap("Back to games"); await(hasContentDescription("Add games")); shot("26-games-ds")
         ui.onNodeWithContentDescription("Add games").performClick(); tap("Copy from a repo"); await(hasText("Add repo")); shot("11-repos")
         ui.onNodeWithContentDescription("Back").performClick()

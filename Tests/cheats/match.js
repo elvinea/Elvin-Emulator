@@ -1,5 +1,5 @@
 const fs=require('fs'),assert=require('assert'),R='App/Resources/';
-const A=new Function(fs.readFileSync(R+'cheatlib.js','utf8')+fs.readFileSync(R+'cheatapp.js','utf8')+';return{load,dsPick,probes,match,parse,write,toggle,addOwn,addItem,addWild}')();
+const A=new Function(fs.readFileSync(R+'cheatlib.js','utf8')+fs.readFileSync(R+'cheatapp.js','utf8')+';return{load,dsPick,probes,match,parse,write,toggle,addOwn,addItem,addWild,findCodes,addFound,searchFor,fileLink}')();
 A.load(fs.readFileSync(R+'cheats.json','utf8'));const m=r=>JSON.parse(A.match(JSON.stringify(Object.assign({sys:'GBA',code:'',rev:'0',title:'',sha1:'',crc:'',name:'',probe:[]},r)))),show=(n,x)=>console.log(n.padEnd(14),x.kind.padEnd(10),x.cheats.length,'cheats',x.items.length,'items',x.species.length,'species |',x.title,'|',x.note.slice(0,60));
 const B5=Array(11).fill(0xB570);let x;
 x=m({code:'BPEE',sha1:'f3ae088181bf583e55daf962a92bb46f4f1d07b7',name:'Pokemon - Emerald.zip'});show('Emerald',x);assert(x.kind==='exact'&&x.items.length>300);
@@ -27,4 +27,18 @@ assert(ds('CPUE',7).note);assert(ds('ZZZZ',0).kind==='none');
 x=ds('CPUE',0);s=A.toggle('[]',JSON.stringify(x.cheats.find(q=>q.p===1)),'NDS');const w=A.write(s);assert(/# Walk Through Walls\n94000130 FCFD0200/.test(w)&&JSON.parse(A.parse(w,'NDS'))[0].l.length===JSON.parse(s)[0].l.length);
 let own=JSON.parse(A.addOwn('[]','','94000130 FFFB0000\n62101D2C+00000000 D200000000000000','NDS')).sets;assert(own[0].l.length===3&&own[0].l[2]==='D2000000 00000000');assert(/missing/.test(JSON.parse(A.addOwn('[]','','94000130 FFFB0000 12','NDS')).error+'missing'));assert(JSON.parse(A.addOwn('[]','','94000130 FFFB0000 02000000','NDS')).error);assert(JSON.parse(A.addOwn('[]','','94000130 XXXX0000','NDS')).error);
 let all=0;for(const[c,v]of Object.entries(JSON.parse(ix)))for(const e of v){const q=ds(c,e[0]);assert(q.cheats.length&&q.cheats.every(k=>k.l.every(l=>/^[0-9A-F]{8} [0-9A-F]{8}$/.test(l))),c);all+=q.cheats.length}console.log(all,'DS cheats read back');
+
+/* codes from the web */
+const F=(t,y)=>JSON.parse(A.findCodes(t,y));
+x=F('<html><head><title>x</title><script>var a="94000130 FFFB0000"</script></head><body><h2>Pok&eacute;mon Cheats</h2><p>Some words 12345678 about it</p><h3>Walk Through Walls:</h3><p>94000130 FCFF0000<br>12060C20 00002000<br/>D2000000 00000000</p><p><b>Max Money</b> (Press L+R)</p><pre>94000130 FCFF0000 62101D40 00000000\nB2101D40 00000000 00000090 000F423F D2000000 00000000</pre></body></html>','NDS');
+assert.deepStrictEqual(x.map(c=>[c.n,c.l.length]),[['Walk Through Walls',3],['Max Money (Press L+R)',5]]);
+x=F('Infinite Lives\n330042BC 0063\n\nMaster code:\n0000295F 000A\n101DC9D4 0007\nHave cape: 9FFEA16C F4FACBE2','GBA');assert.deepStrictEqual(x.map(c=>[c.n,c.l.length]),[['Infinite Lives',1],['Master code',2],['Have cape',1]]);
+x=F('cheats = 2\n\ncheat0_desc = "Money"\ncheat0_code = "02000000+00000001"\ncheat1_desc = "Bad"\ncheat1_code = "02000000"','NDS');assert.deepStrictEqual(x,[{n:'Money',l:['02000000 00000001']}]);
+x=F('<codelist><game><name>P</name><cheat><name>Shiny</name><note>Hold L</note><codes>94000130 FDFF0000 02000000 00000001</codes></cheat></game></codelist>','NDS');assert(x.length===1&&x[0].l.length===2);
+x=F('Inf HP\n01630AD0\nMoon jump\n00A-17B-C49','GBC');assert.deepStrictEqual(x.map(c=>c.n),['Inf HP','Moon jump']);
+assert(!F('Call us on 0800 123456 or 01223 555666. Posted 2024-12-29 10:15. Order 12345678','NDS').length);assert(!F('<p>hello</p>','GBA').length);
+s=JSON.stringify(JSON.parse(A.addFound(JSON.stringify([{n:'A',on:true,t:'',l:['02000000 00000001']}]),JSON.stringify([{n:'A',l:['02000004 00000001']},{n:'',l:['02000008 00000001']}]),'NDS')).sets);assert.deepStrictEqual(JSON.parse(s).map(c=>[c.n,c.on]),[['A',true],['A 2',false],['Code from the web',false]]);
+assert(A.fileLink('github.com/a/b/blob/main/x y.txt')==='https://raw.githubusercontent.com/a/b/main/x y.txt');assert(/Platinum%20DS%20Action/.test(A.searchFor('Pokemon Platinum','NDS')));
+{const T=Date.now();for(const n of['Pokemon - Platinum Version (USA)']){const f='/home/claude/src/db/cht/Nintendo - Nintendo DS/'+n+'.cht';if(fs.existsSync(f)){x=F(fs.readFileSync(f,'utf8'),'NDS');assert(x.length>1900);console.log(x.length+' codes read from a RetroArch list in '+(Date.now()-T)+'ms')}}
+ const big='<p>'+'lorem ipsum 1234 <b>dolor</b> '.repeat(60000)+'</p>';const t0=Date.now();F(big,'NDS');assert(Date.now()-t0<3000,'slow on a big page')}
 console.log('all cheat matching checks passed');

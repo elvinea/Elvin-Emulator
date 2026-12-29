@@ -67,6 +67,14 @@ final class CheatEngine {
     }
     struct Added: Decodable { let sets: [CheatSet]?; let error: String? }
     func addOwn(_ sets: [CheatSet], name: String, code: String, sys: String) -> Added { decode(call("addOwn", [CheatEngine.text(sets), name, code, sys])) ?? Added(sets: nil, error: "Couldn't read that code.") }
+    struct Found: Codable, Hashable { let n: String, l: [String] }
+    func find(_ text: String, sys: String) -> [Found] { decode(call("findCodes", [text, sys])) ?? [] }
+    func addFound(_ sets: [CheatSet], _ f: [Found], sys: String) -> Added {
+        let t = (try? JSONEncoder().encode(f)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+        return decode(call("addFound", [CheatEngine.text(sets), t, sys])) ?? Added(sets: nil, error: "Couldn't add those codes.")
+    }
+    func searchLink(_ title: String, sys: String) -> URL? { URL(string: call("searchFor", [title, sys])) }
+    func fileLink(_ typed: String) -> URL? { URL(string: call("fileLink", [typed])) }
     func addItem(_ sets: [CheatSet], _ rom: Rom, _ item: NamedID, _ qty: Int) -> Added { decode(call("addItem", [CheatEngine.text(sets), CheatEngine.text(rom.info), item.id, item.name, qty])) ?? Added(sets: nil, error: "Couldn't add that item.") }
     func addWild(_ sets: [CheatSet], _ rom: Rom, _ mon: NamedID, _ level: Int) -> Added { decode(call("addWild", [CheatEngine.text(sets), CheatEngine.text(rom.info), mon.id, mon.name, level])) ?? Added(sets: nil, error: "Couldn't add that Pokémon.") }
 }
