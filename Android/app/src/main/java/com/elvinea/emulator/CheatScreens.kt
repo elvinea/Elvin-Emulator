@@ -37,7 +37,7 @@ private const val PUBLISHED = "Published codes"
 fun CheatPages(list: CheatList, back: () -> Unit) {
     val c = LocalContext.current
     var tool by remember { mutableStateOf(Tool.LIST) }
-    LaunchedEffect(list) { if (list.match == null) list.match = withContext(Dispatchers.Default) { CheatEngine.start(c); runCatching { CheatEngine.match(list.rom) }.getOrNull() } ?: CheatMatch("", "none", "The cheat library couldn't be opened. You can still paste your own codes below.", emptyList(), emptyList(), emptyList(), 0, false, "") }
+    LaunchedEffect(list) { if (list.match == null) { val m = withContext(Dispatchers.Default) { CheatEngine.start(c); runCatching { CheatEngine.match(list.rom) }.getOrNull() } ?: CheatMatch("", "none", "The cheat library couldn't be opened. You can still paste your own codes below.", emptyList(), emptyList(), emptyList(), 0, false, ""); withContext(Dispatchers.Main) { list.match = m } } }
     val home = { tool = Tool.LIST }
     when (tool) {
         Tool.LIST -> Cheats(list, back) { tool = it }
@@ -191,7 +191,7 @@ private fun WebCodes(list: CheatList, back: () -> Unit) {
     var ticked by remember { mutableStateOf(emptySet<CheatEngine.Found>()) }
     var q by remember { mutableStateOf("") }
     val title = (list.match?.title?.substringBefore(" (") ?: "").ifEmpty { list.game.title }
-    fun use(get: () -> String) { if (!busy) scope.launch {
+    fun use(get: () -> String) { if (!busy) scope.launch(Dispatchers.Main.immediate) {
         busy = true; problem = null
         withContext(Dispatchers.IO) { runCatching { CheatEngine.find(get(), list.rom.system) } }
             .onSuccess { if (it.isEmpty()) problem = "No ${if (list.rom.isDs) "Action Replay" else "cheat"} codes for this kind of game were found there."; ticked = if (it.size == 1) it.toSet() else emptySet(); found = it }

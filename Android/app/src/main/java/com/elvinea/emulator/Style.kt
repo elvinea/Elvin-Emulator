@@ -68,7 +68,7 @@ fun Sign(g: Game, m: Modifier) { val p = remember(g) { Look.sign(g) }; val c = L
 @Composable
 fun Cartridge(g: Game, system: String, m: Modifier = Modifier, open: () -> Unit) {
     val ds = system == "NDS"; val body = Look.body(g)
-    val picture by produceState<Bitmap?>(null, g) { value = withContext(Dispatchers.IO) { g.auto.picture() } }
+    val picture by produceState<Bitmap?>(null, g) { withContext(Dispatchers.Main) { value = withContext(Dispatchers.IO) { g.auto.picture() } } }
     Box(m.height(164.dp).clip(RoundedCornerShape(if (ds) 10.dp else 18.dp, if (ds) 28.dp else 18.dp)).background(body).clickable(role = Role.Button, onClick = open).semantics(mergeDescendants = true) { contentDescription = g.title }) {
         Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f)))
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(8.dp).background(Color.Black.copy(alpha = 0.18f)))

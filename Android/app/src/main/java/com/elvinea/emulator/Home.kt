@@ -155,12 +155,12 @@ private fun RepoFiles(repo: SavedRepo, back: () -> Unit) {
     // A sleeping phone would cut a big download off
     DisposableEffect(copying != null) { view.keepScreenOn = copying != null; onDispose { view.keepScreenOn = false } }
     fun remote() = GameRepo(repo, Keys.read(c, repo.id))
-    fun check() { if (!busy) scope.launch {
+    fun check() { if (!busy) scope.launch(Dispatchers.Main.immediate) {
         busy = true; error = null
         withContext(Dispatchers.IO) { runCatching { remote().list() } }.onSuccess { list = it }.onFailure { list = null; error = if (it is Problem) it.message else "GitHub sent something unexpected. Try again shortly." }
         busy = false
     } }
-    fun copy(files: List<RepoFile>) { if (!busy) scope.launch {
+    fun copy(files: List<RepoFile>) { if (!busy) scope.launch(Dispatchers.Main.immediate) {
         busy = true; error = null
         for (f in files) {
             copying = f.name; done = 0f

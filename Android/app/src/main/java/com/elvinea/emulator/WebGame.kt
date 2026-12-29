@@ -153,7 +153,7 @@ fun WebGamePage(back: () -> Unit) {
     val busy = stop != null
     // A sleeping phone would cut a big download off
     DisposableEffect(busy) { view.keepScreenOn = busy; onDispose { view.keepScreenOn = false } }
-    fun start() { if (stop == null) { val s = AtomicBoolean(); stop = s; problem = null; added = null; done = 0f; scope.launch {
+    fun start() { if (stop == null) { val s = AtomicBoolean(); stop = s; problem = null; added = null; done = 0f; scope.launch(Dispatchers.Main.immediate) {
         withContext(Dispatchers.IO) { runCatching { WebGame.add(link, s) { done = it } } }
             .onSuccess { added = it.title; link = "" }
             .onFailure { if (it !is WebGame.Stopped) problem = (it as? Problem)?.message ?: "That couldn't be downloaded." }

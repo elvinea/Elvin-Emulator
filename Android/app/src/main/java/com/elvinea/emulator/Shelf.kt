@@ -68,9 +68,9 @@ fun Shelf(go: (Page) -> Unit) {
     val games = remember(all, ds) { all.filter { (Game.system(it) == "NDS") == ds } }
     val latest = remember(games) { games.filter { it.auto.exists }.maxByOrNull { it.auto.time } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { u ->
-        if (u.isNotEmpty()) scope.launch { busy = true; problem = withContext(Dispatchers.IO) { addFiles(c, u) }; all = Game.all(); busy = false }
+        if (u.isNotEmpty()) scope.launch(Dispatchers.Main.immediate) { busy = true; problem = withContext(Dispatchers.IO) { addFiles(c, u) }; all = Game.all(); busy = false }
     }
-    fun play(g: Game) { if (!busy) scope.launch {
+    fun play(g: Game) { if (!busy) scope.launch(Dispatchers.Main.immediate) {
         busy = true
         withContext(Dispatchers.IO) { runCatching { Rom.load(g).also { CheatEngine.start(c) } } }.onSuccess { go(Page.Play(g, it, g.auto)) }.onFailure { problem = (it as? Problem)?.message ?: "This game couldn't be opened." }
         busy = false
@@ -131,7 +131,7 @@ fun GamePage(g: Game, back: () -> Unit, go: (Page) -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope()
     val system = remember { Game.system(g) }; val ds = system == "NDS"; val body = Look.body(g)
     var tick by remember { mutableIntStateOf(0) }
-    val picture by produceState<Bitmap?>(null, tick) { value = withContext(Dispatchers.IO) { g.auto.picture() } }
+    val picture by produceState<Bitmap?>(null, tick) { withContext(Dispatchers.Main) { value = withContext(Dispatchers.IO) { g.auto.picture() } } }
     var on by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -141,7 +141,7 @@ fun GamePage(g: Game, back: () -> Unit, go: (Page) -> Unit) {
     var link by remember { mutableStateOf("") }
     var out by remember { mutableStateOf<ByteArray?>(null) }
     BackHandler(onBack = back)
-    fun load(then: (Rom) -> Unit) { if (!busy) scope.launch {
+    fun load(then: (Rom) -> Unit) { if (!busy) scope.launch(Dispatchers.Main.immediate) {
         busy = true
         withContext(Dispatchers.IO) { runCatching { Rom.load(g).also { CheatEngine.start(c) } } }.onSuccess(then).onFailure { note = (it as? Problem)?.message ?: "This game couldn't be opened." }
         busy = false
@@ -151,7 +151,7 @@ fun GamePage(g: Game, back: () -> Unit, go: (Page) -> Unit) {
     fun restore(d: ByteArray) = attempt("That save is in place. The one you had is under Restore if you want it back.") { Vault.restore(d, g) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { u -> val d = out; if (u != null && d != null) note = saveTo(c, u, d) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { val d = runCatching { c.contentResolver.openInputStream(u)!!.use { it.readBytes() } }.getOrNull(); if (d == null) note = "That file couldn't be read." else restore(d) } }
-    LaunchedEffect(tick) { on = withContext(Dispatchers.IO) { runCatching { CheatEngine.start(c); CheatList(g, Rom.load(g)).onCount }.getOrDefault(0) } }
+    LaunchedEffect(tick) { withContext(Dispatchers.Main) { on = withContext(Dispatchers.IO) { runCatching { CheatEngine.start(c); CheatList(g, Rom.load(g)).onCount }.getOrDefault(0) } } }
 
     Column(Modifier.fillMaxSize().background(Look.wall(ds)).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().displayCutoutPadding().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 20.dp), Arrangement.spacedBy(18.dp)) {
@@ -206,7 +206,7 @@ fun GamePage(g: Game, back: () -> Unit, go: (Page) -> Unit) {
             "Save, save states and cheats (.zip)" to { try { out = Vault.zip(g); save.launch(g.base + " backup.zip") } catch (e: Problem) { note = e.message } }))
         "restore" -> Choices("Restore a save", "Your save now is kept, so you can go back to it from here.", { ask = "" }, listOf<Pair<String, () -> Unit>>("From this phone" to { open.launch(arrayOf("*/*")) }, "From a link" to { link = ""; ask = "link" }) +
             Vault.kept(g).take(3).map { f -> "Go back to " + (Vault.time(f)?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(it) } ?: f.name) to { attempt("Your save is back to how it was then.") { Vault.goBack(g, f) } } })
-        "link" -> AlertDialog({ ask = "" }, { TextButton({ ask = ""; scope.launch { withContext(Dispatchers.IO) { runCatching { WebGame.file(link) } }.onSuccess(::restore).onFailure { note = (it as? Problem)?.message ?: "That couldn't be downloaded." } } }, enabled = link.isNotBlank()) { Text("Restore") } }, dismissButton = { TextButton({ ask = "" }) { Text("Cancel") } },
+        "link" -> AlertDialog({ ask = "" }, { TextButton({ ask = ""; scope.launch(Dispatchers.Main.immediate) { withContext(Dispatchers.IO) { runCatching { WebGame.file(link) } }.onSuccess(::restore).onFailure { note = (it as? Problem)?.message ?: "That couldn't be downloaded." } } }, enabled = link.isNotBlank()) { Text("Restore") } }, dismissButton = { TextButton({ ask = "" }) { Text("Cancel") } },
             title = { Text("Save from a link") }, text = { OutlinedTextField(link, { link = it }, label = { Text("Link to the .sav file") }, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)) })
     }
 }
@@ -272,7 +272,7 @@ fun LinkPage(g: Game, rom: Rom, back: () -> Unit, go: (Page) -> Unit) {
                         if (!rom.isDs) { Heading("With another game on this phone"); Hint(if (others.isEmpty()) "There's no other ${if (rom.system == "GBA") "GBA" else "Game Boy"} game on this phone to link with." else "Both games show at once, so you can trade with yourself. Tap a picture to pick which one the buttons work.") }
                     }
                     if (!rom.isDs) items(others, key = { it.file }) { o ->
-                        ListItem({ Text(o.title) }, Modifier.clickable { scope.launch { withContext(Dispatchers.IO) { runCatching { Rom.load(o) } }.onSuccess { started = true; go(Page.Play(g, rom, null, Cable.Pair(o, it))) }.onFailure { note = (it as? Problem)?.message } } }, trailingContent = { Text(Game.system(o)) })
+                        ListItem({ Text(o.title) }, Modifier.clickable { scope.launch(Dispatchers.Main.immediate) { withContext(Dispatchers.IO) { runCatching { Rom.load(o) } }.onSuccess { started = true; go(Page.Play(g, rom, null, Cable.Pair(o, it))) }.onFailure { note = (it as? Problem)?.message } } }, trailingContent = { Text(Game.system(o)) })
                     }
                 }
             }
