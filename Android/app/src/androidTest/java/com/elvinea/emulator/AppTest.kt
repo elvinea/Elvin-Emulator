@@ -220,12 +220,12 @@ class AppTest {
     private fun tap(t: String) { await(hasText(t)); ui.onNodeWithText(t).performClick() }
     private fun find(g: android.view.View): PadView? = g as? PadView ?: (g as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).firstNotNullOfOrNull { find(p.getChildAt(it)) } }
     private fun pad(a: MainActivity) = find(a.window.decorView)!!
+    /** Presses one of the on-screen buttons. Goes straight to the view: the system refuses made-up touches while its own bars or pop-ups are moving. */
     private fun touch(s: ActivityScenario<MainActivity>, k: Key, hold: Long = 200): Int {
-        var x = 0f; var y = 0f; var seen = 0; lateinit var v: PadView
-        s.onActivity { a -> v = pad(a); val b = v.pad.keys[k]!!; val d = a.resources.displayMetrics.density; val o = IntArray(2); v.getLocationOnScreen(o); x = o[0] + b.cx * d; y = o[1] + b.cy * d }
-        val t = SystemClock.uptimeMillis()
-        ins.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)); SystemClock.sleep(hold); s.onActivity { seen = v.held }
-        ins.sendPointerSync(MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0))
+        var seen = 0; val t = SystemClock.uptimeMillis()
+        fun send(a: MainActivity, what: Int) { val v = pad(a); val b = v.pad.keys[k]!!; val d = a.resources.displayMetrics.density; MotionEvent.obtain(t, SystemClock.uptimeMillis(), what, b.cx * d, b.cy * d, 0).let { v.dispatchTouchEvent(it); it.recycle() } }
+        s.onActivity { send(it, MotionEvent.ACTION_DOWN) }; SystemClock.sleep(hold)
+        s.onActivity { a -> find(a.window.decorView)?.let { seen = it.held; send(a, MotionEvent.ACTION_UP) } }
         return seen
     }
     private fun tapDesc(t: String) { await(hasContentDescription(t)); ui.onNodeWithContentDescription(t).performClick() }
@@ -272,7 +272,7 @@ class AppTest {
         tap("Get codes from the web"); await(hasText("Use a link"))
         (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).let { m -> s.onActivity { m.setPrimaryClip(android.content.ClipData.newPlainText("x", "Rare Candy\n94000130 FFFB0000\nD2000000 00000000\n\nMax Money\n02101D40 000F423F")) } }
         ui.waitForIdle(); tap("Paste"); await(hasText("2 found")); tap("Rare Candy"); shot("28-web-found"); tap("Add 1"); await(hasText("Added by you")); await(hasText("Rare Candy"))
-        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); tap("Keep playing"); SystemClock.sleep(7000); leave(s)   /* the system's own "pasted" pop-ups have to go first */; tapDesc("Back to games")
+        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); tap("Keep playing"); SystemClock.sleep(1000); leave(s); tapDesc("Back to games")
         tapDesc("Add games"); tap("Copy from a repo"); await(hasText("Add repo")); shot("29-repos")
         ui.onNodeWithContentDescription("Back").performClick()
         tapDesc("Add games"); tap("Download from a link"); await(hasText("Link to the game file"))
