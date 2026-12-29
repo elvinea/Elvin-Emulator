@@ -1,6 +1,9 @@
 #!/bin/sh
 # Runs inside the simulated phone step of the Android workflow.
 cd "$(dirname "$0")"
+# The simulated phone sometimes stops answering. Nothing here may wait for it for ever.
+adb() { timeout -k 5 "$T" adb "$@"; }
+T=120
 # System pop-ups on the simulated phone would block the test's touches
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -9,7 +12,9 @@ sleep 20
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-timeout 900 adb shell am instrument -w -e timeout_msec 240000 com.elvinea.emulator.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/out/tests.txt
+T=900; adb shell am instrument -w -e timeout_msec 240000 com.elvinea.emulator.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/out/tests.txt
+T=120
+adb shell uptime
 adb logcat -d | grep -E "FRAMES|AndroidRuntime|DEBUG  |System.err" | tail -300 > /tmp/out/logcat.txt
 adb pull /sdcard/Android/data/com.elvinea.emulator/shots /tmp/out/shots || true
 # The signed release build must start too
