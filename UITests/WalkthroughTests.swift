@@ -10,7 +10,9 @@ final class WalkthroughTests: XCTestCase {
         sleep(1)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/emu-shots/\(n).png"))
     }
-    private func tap(_ e: XCUIElement, _ line: UInt = #line) { if !e.waitForExistence(timeout: 12) { XCTFail("missing \(e)", line: line) }; e.tap() }
+    private func tap(_ e: XCUIElement, _ line: UInt = #line) { if !e.waitForExistence(timeout: 12) { XCTFail("missing \(e)", line: line) }
+        // Pressing by position is what a finger does. XCTest's own tap sometimes refuses toolbar menus on iOS 18.
+        if app.navigationBars.buttons.matching(identifier: e.label).count > 0 { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() } }
 
     func testWalkthrough() {
         app.launch()

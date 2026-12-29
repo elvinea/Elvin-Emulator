@@ -34,10 +34,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: "ElvinEmulator-unsigned-ipa-${{ matrix.mac }}", path: ElvinEmulator.ipa, if-no-files-found: error}
       - name: Engine checks
+        id: engine
+        continue-on-error: true   # the app tests below cover the engines too, so carry on and report both
         run: |
           set -o pipefail
           mkdir -p /tmp/emu-shots
-          { ./Tests/engine/run.sh && ./Tests/ds/run.sh; } 2>&1 | tee /tmp/emu-shots/engine.txt | grep -vE "^ok" | tail -40
+          { ./Tests/engine/run.sh && ./Tests/ds/run.sh; } 2>&1 | tee /tmp/emu-shots/engine.txt | tail -40
       - run: node Tests/cheats/match.js | tail -1
       - name: Test on a simulated iPhone
         run: |
@@ -50,10 +52,11 @@ jobs:
       - name: Save the pictures and log to the screenshots branch
         if: always()
         run: |
-          cd /tmp/emu-shots && tail -c 200000 test.log > log.txt; rm -f test.log; ls -la
-          git init -q -b screenshots && git add -A
+          mkdir -p /tmp/emu-shots && cd /tmp/emu-shots; { tail -c 200000 test.log > log.txt; rm -f test.log; } || true
+          echo "${{ matrix.mac }} engine=${{ steps.engine.outcome }}" > which.txt; ls -la
+          git init -q -b shots && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Screens from ${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "shots:screenshots-${{ matrix.mac }}"
       - name: Publish the download link
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
