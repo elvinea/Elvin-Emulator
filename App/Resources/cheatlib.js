@@ -30,9 +30,13 @@ const S1=[0x09F4FBBD,0x9681884A,0x352027E9,0xF3DEE5A7],S3=[0x7AA9648F,0x7FAE6994
 function detect(line){const[a,b]=line.split(' ').map(x=>parseInt(x,16));let best=-1e9,t='';
   for(const[k,p]of[[T_V1,probV1(...tea(a,b,S1))],[T_V3,probV3(...tea(a,b,S3))],[T_V1R,probV1(a,b)],[T_V3R,probV3(a,b)]])if(p>best){best=p;t=k}return t}
 const is88=l=>/^[0-9A-F]{8} [0-9A-F]{8}$/i.test(l);
-function lineOk(l,sys){return sys==='GBA'?/^[0-9A-F]{8}( [0-9A-F]{4}| [0-9A-F]{8}|:([0-9A-F]{2}|[0-9A-F]{4}|[0-9A-F]{8}))$/i.test(l):/^([0-9A-F]{8}|[0-9A-F]{6}-[0-9A-F]{2}|[0-9A-F]{3}-[0-9A-F]{3}(-[0-9A-F]{3})?)$/i.test(l)}
+function lineOk(l,sys){return sys==='NDS'?is88(l):sys==='GBA'?/^[0-9A-F]{8}( [0-9A-F]{4}| [0-9A-F]{8}|:([0-9A-F]{2}|[0-9A-F]{4}|[0-9A-F]{8}))$/i.test(l):/^([0-9A-F]{8}|[0-9A-F]{6}-[0-9A-F]{2}|[0-9A-F]{3}-[0-9A-F]{3}(-[0-9A-F]{3})?)$/i.test(l)}
 /* turn whatever a website gives you into lines mGBA accepts */
 function tidy(text,sys){const good=[],bad=[];
+  if(sys==='NDS'){const t=text.toUpperCase().replace(/[+:,]/g,' ').split(/\s+/).filter(Boolean).flatMap(x=>/^[0-9A-F]{16}$/.test(x)?[x.slice(0,8),x.slice(8)]:[x]);
+    for(const x of t)if(!/^[0-9A-F]{8}$/.test(x))bad.push(x);
+    if(!bad.length&&t.length%2)bad.push('there\'s an odd number of blocks, so part of the code is missing');
+    if(!bad.length)for(let i=0;i<t.length;i+=2)good.push(t[i]+' '+t[i+1]);return{good,bad}}
   for(let raw of text.replace(/\+/g,'\n').split(/[\r\n]+/)){let s=raw.trim().toUpperCase();if(!s)continue;
     if(lineOk(s,sys)){good.push(s);continue}
     let t=s.split(/[\s]+/);

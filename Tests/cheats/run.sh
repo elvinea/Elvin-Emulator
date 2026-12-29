@@ -1,9 +1,9 @@
 #!/bin/sh
-# Loads every bundled cheat into the real engine. Run Tests/engine/run.sh first.
+# Loads every bundled cheat into the real engine.
 set -e
-cd "$(dirname "$0")/../.."; B=${TMPDIR:-/tmp}/emu-test
+cd "$(dirname "$0")/../.."; . Tests/build.sh
 node Tests/cheats/export.js "$B"
-clang -w -ICore/bridge Tests/cheats/check.c "$B"/*.o -o "$B/check" -lz -lm
+link Tests/cheats/check.c "$B/check"
 python3 - "$B/gb.gb" <<'P'
 import sys
 b=bytearray(32768);b[0x100:0x103]=b'\x00\x18\xfe'

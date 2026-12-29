@@ -1,5 +1,5 @@
 const fs=require('fs'),assert=require('assert'),R='App/Resources/';
-const A=new Function(fs.readFileSync(R+'cheatlib.js','utf8')+fs.readFileSync(R+'cheatapp.js','utf8')+';return{load,probes,match,parse,write,toggle,addOwn,addItem,addWild}')();
+const A=new Function(fs.readFileSync(R+'cheatlib.js','utf8')+fs.readFileSync(R+'cheatapp.js','utf8')+';return{load,dsPick,probes,match,parse,write,toggle,addOwn,addItem,addWild}')();
 A.load(fs.readFileSync(R+'cheats.json','utf8'));const m=r=>JSON.parse(A.match(JSON.stringify(Object.assign({sys:'GBA',code:'',rev:'0',title:'',sha1:'',crc:'',name:'',probe:[]},r)))),show=(n,x)=>console.log(n.padEnd(14),x.kind.padEnd(10),x.cheats.length,'cheats',x.items.length,'items',x.species.length,'species |',x.title,'|',x.note.slice(0,60));
 const B5=Array(11).fill(0xB570);let x;
 x=m({code:'BPEE',sha1:'f3ae088181bf583e55daf962a92bb46f4f1d07b7',name:'Pokemon - Emerald.zip'});show('Emerald',x);assert(x.kind==='exact'&&x.items.length>300);
@@ -18,4 +18,13 @@ s=A.toggle(s,JSON.stringify({n:'Walk',l:['0800019C:2063'],t:''}),'GBA');assert(J
 s=JSON.stringify(JSON.parse(A.addItem(s,em,68,'Rare Candy',999)).sets);s=JSON.stringify(JSON.parse(A.addItem(s,em,1,'Master Ball',99)).sets);assert(/slot 1/.test(s)&&/slot 2/.test(s));
 s=JSON.stringify(JSON.parse(A.addWild(s,em,150,'Mewtwo',70)).sets);s=JSON.stringify(JSON.parse(A.addWild(s,em,151,'Mew',5)).sets);assert(!/Mewtwo/.test(s)&&/Mew Lv 5/.test(s));
 assert(JSON.parse(A.addOwn(s,'a','hello','GBA')).error);s=JSON.stringify(JSON.parse(A.addOwn(s,'Walk','330042BC+0063','GBA')).sets);assert(/Walk 2/.test(s));
-const t=A.write(s);assert.deepStrictEqual(JSON.parse(A.parse(t,'GBA')).map(c=>c.n+c.on).sort(),JSON.parse(s).map(c=>c.n+c.on).sort());console.log(t);console.log('all cheat matching checks passed');
+const t=A.write(s);assert.deepStrictEqual(JSON.parse(A.parse(t,'GBA')).map(c=>c.n+c.on).sort(),JSON.parse(s).map(c=>c.n+c.on).sort());
+/* DS */
+const z=require('zlib'),f=fs.readFileSync(R+'cheats-ds.bin'),zn=f.readUInt32LE(0),ix=z.inflateRawSync(f.subarray(8,8+zn)).toString();assert(Buffer.byteLength(ix)===f.readUInt32LE(4));
+const ds=(code,rev)=>{const k=JSON.parse(A.dsPick(ix,code,String(rev)));if(!k)return m({sys:'NDS',code});const[o,n,u]=k.at,c=z.inflateRawSync(f.subarray(8+zn+o,8+zn+o+n));assert(c.length===u);return m({sys:'NDS',code,ds:c.toString(),dsTitle:k.title,dsExact:k.exact})};
+for(const[c,r]of[['CPUE',0],['CPUE',10],['ADAE',5],['APAE',13],['IPKE',0],['IPGE',10],['IRBO',0],['IRAO',0],['IREO',0],['IRDO',0],['C2SE',0]]){x=ds(c,r);show(c+' rev '+r,x);assert(x.cheats.length>1000&&!x.note&&x.cheats.some(q=>q.p===1)&&new Set(x.cheats.map(q=>q.n.toLowerCase())).size===x.cheats.length)}
+assert(ds('CPUE',7).note);assert(ds('ZZZZ',0).kind==='none');
+x=ds('CPUE',0);s=A.toggle('[]',JSON.stringify(x.cheats.find(q=>q.p===1)),'NDS');const w=A.write(s);assert(/# Walk Through Walls\n94000130 FCFD0200/.test(w)&&JSON.parse(A.parse(w,'NDS'))[0].l.length===JSON.parse(s)[0].l.length);
+let own=JSON.parse(A.addOwn('[]','','94000130 FFFB0000\n62101D2C+00000000 D200000000000000','NDS')).sets;assert(own[0].l.length===3&&own[0].l[2]==='D2000000 00000000');assert(/missing/.test(JSON.parse(A.addOwn('[]','','94000130 FFFB0000 12','NDS')).error+'missing'));assert(JSON.parse(A.addOwn('[]','','94000130 FFFB0000 02000000','NDS')).error);assert(JSON.parse(A.addOwn('[]','','94000130 XXXX0000','NDS')).error);
+let all=0;for(const[c,v]of Object.entries(JSON.parse(ix)))for(const e of v){const q=ds(c,e[0]);assert(q.cheats.length&&q.cheats.every(k=>k.l.every(l=>/^[0-9A-F]{8} [0-9A-F]{8}$/.test(l))),c);all+=q.cheats.length}console.log(all,'DS cheats read back');
+console.log('all cheat matching checks passed');

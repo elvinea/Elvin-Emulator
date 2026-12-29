@@ -5,8 +5,14 @@ const nameKey=t=>t.replace(/\.[^.]{2,4}$/,'').replace(/[\(\[].*/,'').toLowerCase
 const known=r=>r.sys==='GBA'?DB.games.find(g=>g.s==='GBA'&&g.h&&(r.code+r.rev).startsWith(g.h)):DB.games.find(g=>g.s!=='GBA'&&g.h&&r.title.startsWith(g.h));
 /* addresses of functions the built-in cheats rely on, so the app can look at the ROM there */
 const probes=j=>{const g=known(JSON.parse(j));return JSON.stringify(g&&g.fn||[])};
+/* DS cheats live in cheats-ds.bin, one packed chunk per game. Picks the chunk for a game code and revision from the file's index. */
+function dsPick(index,code,rev){const e=JSON.parse(index)[code];if(!e)return'null';const x=e.find(v=>v[0]===+rev);return JSON.stringify({at:(x||e[0]).slice(2),title:(x||e[0])[1],exact:!!x})}
+function dsMatch(r){const none=!r.ds,known=none?[]:JSON.parse(r.ds);
+  return JSON.stringify({title:r.dsTitle||'',kind:none?'none':'community',items:[],species:[],itemMax:0,wildLevel:false,wildHelp:'',
+    note:none?'No ready-made cheats for this game yet. You can paste your own Action Replay codes below.':r.dsExact?'':'These codes were written for another version of this game, so some may do nothing or crash it. Make a save state first.',
+    cheats:known.map(([n,c,d,p,h])=>({n,c,d,p,t:'',l:h.match(/.{16}/g).map(x=>x.slice(0,8)+' '+x.slice(8))}))})}
 /* r: {sys,code,rev,title,sha1,crc,name,probe:[halfwords]} */
-function match(j){const r=JSON.parse(j),g=known(r),done=(title,kind,note,cheats,x={})=>JSON.stringify({title,kind,note,cheats,items:x.items||[],species:x.species||[],itemMax:x.itemMax||0,wildLevel:!!x.wildLevel,wildHelp:x.wildHelp||''});
+function match(j){const r=JSON.parse(j);if(r.sys==='NDS')return dsMatch(r);const g=known(r),done=(title,kind,note,cheats,x={})=>JSON.stringify({title,kind,note,cheats,items:x.items||[],species:x.species||[],itemMax:x.itemMax||0,wildLevel:!!x.wildLevel,wildHelp:x.wildHelp||''});
   if(g){const clean=!g.sha||g.sha.split(',').includes(r.sha1);
     const fits=(r.probe||[]).length>5&&r.probe.every(v=>(v>>>8)===0xB5);
     const kind=clean?(g.sha?'exact':'community'):fits?'hackfit':'hack';
