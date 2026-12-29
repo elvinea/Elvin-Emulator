@@ -159,7 +159,7 @@ final class UnitTests: XCTestCase {
         e.play(); let done = expectation(description: "played"); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { e.chosen = 1; e.setKeys(EMU_A) }; DispatchQueue.main.asyncAfter(deadline: .now() + 3) { done.fulfill() }; wait(for: [done], timeout: 9)
         e.pause(); e.close(); XCTAssertEqual(size, CGSize(width: 240, height: 320))
         // Only the second game saved, and both know where they'd got to
-        XCTAssertNotEqual(try Data(contentsOf: b.saveURL)[0], 0xFF); XCTAssertEqual(try Data(contentsOf: a.saveURL)[0], 0xFF); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
+        XCTAssertNotEqual(try Data(contentsOf: b.saveURL)[0], 0xFF); XCTAssertFalse(Vault.hasSave(a)); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
         for g in [a, b] { try? FileManager.default.removeItem(at: g.url) }
     }
     /// Two whole sessions over a real network connection, on one machine.
@@ -178,9 +178,9 @@ final class UnitTests: XCTestCase {
         var nx = 0, ny = 0, why: Int?; x.onFrame = { _ in nx += 1 }; y.onFrame = { _ in ny += 1 }; y.onLinkEnd = { why = $0 }
         x.play(); y.play(); try await Task.sleep(nanoseconds: 1_000_000_000); x.setKeys(EMU_A); try await Task.sleep(nanoseconds: 500_000_000); x.setKeys(0); try await Task.sleep(nanoseconds: 2_500_000_000)
         print("LINK frames \(nx) \(ny) ping \(host.box!.use { emu_net_ping($0) } ?? -1)"); XCTAssertGreaterThan(nx, 100); XCTAssertGreaterThan(ny, 100)
-        XCTAssertNotEqual((try? Data(contentsOf: a.saveURL))?.first, 0xFF, "saved while playing")
+        XCTAssertTrue(Vault.hasSave(a), "saved while playing")
         x.pause(); x.close(); host.finish(nil); await until(5) { why != nil }; XCTAssertEqual(why, EMU_NET_LEFT); y.pause(); y.close(); guest.finish(nil)
-        XCTAssertEqual(try Data(contentsOf: b.saveURL)[0], 0xFF); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
+        XCTAssertFalse(Vault.hasSave(b)); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
         try await Task.sleep(nanoseconds: 1_000_000_000); for g in [a, b] { try? FileManager.default.removeItem(at: g.url) }
     }
 

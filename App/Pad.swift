@@ -51,6 +51,8 @@ struct PadLayout {
     var screens: [CGRect] { [screen] + (lower.map { [$0] } ?? []) }
     var keys: [PadKey: CGRect] = [:]
 
+    func without(_ k: PadKey) -> PadLayout { var l = self; l.keys[k] = nil; return l }
+
     init(size: CGSize, insets: UIEdgeInsets, isGBA: Bool, pad: Bool = true) {
         let ratio: CGFloat = isGBA ? 240 / 160 : 160 / 144
         let area = CGRect(origin: .zero, size: size).inset(by: insets)

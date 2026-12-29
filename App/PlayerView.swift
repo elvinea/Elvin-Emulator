@@ -44,8 +44,9 @@ struct PlayerView: View {
         GeometryReader { g in
             let full = CGSize(width: g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing, height: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom)
             let insets = UIEdgeInsets(top: g.safeAreaInsets.top, left: g.safeAreaInsets.leading, bottom: g.safeAreaInsets.bottom, right: g.safeAreaInsets.trailing)
-            let layout = isPair ? PadLayout(dsSize: full, insets: insets, mode: 0, pad: !pads.inUse, pair: gba ? 2 / 3 : 0.9, shoulders: gba)
+            let plain = isPair ? PadLayout(dsSize: full, insets: insets, mode: 0, pad: !pads.inUse, pair: gba ? 2 / 3 : 0.9, shoulders: gba)
                 : launch.rom.isDS ? PadLayout(dsSize: full, insets: insets, mode: dsMode, pad: !pads.inUse) : PadLayout(size: full, insets: insets, isGBA: gba, pad: !pads.inUse)
+            let layout = linked ? plain.without(.fast) : plain   // linked games can't be sped up
             ZStack(alignment: .topLeading) {
                 Look.ink
                 if let e = emulator {
