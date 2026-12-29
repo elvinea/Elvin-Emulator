@@ -146,7 +146,7 @@ private struct LinkMenu: View {
                     if case .pair = launch.link { Text("Tap a picture, or the arrows between the top buttons, to pick which game the buttons work.") } else { Text("The other phone waits while this menu is open.") }
                 }
                 Section {
-                    Button { sure = true } label: { Label("Unplug and go back", systemImage: "cable.connector.slash") }
+                    Button { sure = true } label: { Label("Unplug and go back", systemImage: "xmark.circle") }
                 } footer: { Text("Finish any trade first, and save inside the game if you want to keep what you've done. Save states, cheats and fast forward are off while you're linked.") }
             }
             .navigationTitle(launch.game.title).navigationBarTitleDisplayMode(.inline)

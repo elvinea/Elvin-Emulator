@@ -61,4 +61,5 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           gh release view iphone -R ${{ github.repository }} > /dev/null 2>&1 || gh release create iphone -R ${{ github.repository }} --title "iPhone app" --notes "The latest tested iPhone build. Install GameShelf.ipa with Sideloadly."
+          gh release edit iphone -R ${{ github.repository }} --title "Game Shelf for iPhone" --notes "The latest tested build. Install GameShelf.ipa with Sideloadly. ElvinEmulator.ipa is the old version."
           gh release upload iphone GameShelf.ipa --clobber -R ${{ github.repository }}

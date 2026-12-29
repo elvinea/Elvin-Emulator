@@ -47,6 +47,7 @@ final class WalkthroughTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(1); shot("19b-two-sideways"); XCUIDevice.shared.orientation = .portrait; sleep(1)
         tap(app.buttons["pad-menu"]); shot("19c-link-menu"); tap(app.buttons["Unplug and go back"]); tap(app.buttons["Unplug"])
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 12)); tap(app.buttons["Back to games"]); XCTAssertTrue(app.buttons["carry-on"].waitForExistence(timeout: 8)); shot("20-games-after")
+        XCTAssertEqual(app.buttons["Hyrule Demo"].frame.width, app.buttons["Button Test"].frame.width, accuracy: 1, "a picture stretched its cartridge")
         tap(app.buttons["tab-ds"]); shot("21-ds-games"); tap(app.buttons["Sinnoh Demo"]); shot("22-ds-game"); tap(app.buttons["play"])
         XCTAssertTrue(app.buttons["pad-x"].waitForExistence(timeout: 15)); shot("23-ds")
         tap(app.buttons["pad-swap"]); shot("24-ds-big-bottom")

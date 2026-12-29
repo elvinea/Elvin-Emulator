@@ -30,8 +30,8 @@ struct Cartridge: View {
         ZStack(alignment: .topLeading) {
             Look.ink
             if let picture {
-                Image(uiImage: picture).resizable().interpolation(.none).aspectRatio(contentMode: .fill)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).opacity(0.9)
+                // As an overlay, so a wide picture can't stretch the cartridge
+                Color.clear.overlay { Image(uiImage: picture).resizable().interpolation(.none).aspectRatio(contentMode: .fill).opacity(0.9) }.clipped()
                 LinearGradient(colors: [Look.ink, Look.ink.opacity(0.85), Look.ink.opacity(0)], startPoint: .top, endPoint: .center)
             } else {
                 Image(systemName: Look.sign(game)).font(.system(size: 62)).foregroundStyle(body)

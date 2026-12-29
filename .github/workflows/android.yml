@@ -50,4 +50,5 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           gh release view android -R ${{ github.repository }} > /dev/null 2>&1 || gh release create android -R ${{ github.repository }} --title "Android app" --notes "The latest tested Android build. Open GameShelf.apk on your phone to install it."
+          gh release edit android -R ${{ github.repository }} --title "Game Shelf for Android" --notes "The latest tested build. Open GameShelf.apk on your phone to install it. ElvinEmulator.apk is the old version."
           gh release upload android /tmp/GameShelf.apk --clobber -R ${{ github.repository }}
