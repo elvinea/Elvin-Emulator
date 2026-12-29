@@ -213,7 +213,7 @@ class AppTest {
     /** An invite, end to end, on one phone. */
     @Test fun invites() { LinkSession.near = true; invite() }
     /** The same, asking the router and the internet too. Run by itself, last: see ci-test.sh. */
-    @Test fun invitesOutside() { org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("outside") == "yes"); LinkSession.near = false; invite() }
+    @Test fun invitesOutside() { org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("outside") == "yes"); LinkSession.near = false; repeat(6) { println("INVITE round $it"); invite() } }
     private fun invite() {
         val a = putLink("Far A.gba"); val b = putLink("Far B.gba"); Prefs.of(c).edit().putString("linkName", "James").apply()
         lateinit var host: LinkSession; lateinit var guest: LinkSession; val scope = kotlinx.coroutines.MainScope(); val ready = java.util.concurrent.CountDownLatch(2)
