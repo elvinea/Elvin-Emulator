@@ -30,7 +30,7 @@ final class WalkthroughTests: XCTestCase {
         tap(app.buttons["save-1"]); shot("06-menu")
         tap(app.buttons["Cheats"])
         XCTAssertTrue(app.switches["Walk through walls"].waitForExistence(timeout: 20) || app.staticTexts["Give me any item"].waitForExistence(timeout: 5)); shot("07-cheats")
-        tap(app.buttons["Give me any item"]); shot("08-items")
+        tap(app.buttons["Give me any item"]); if !app.buttons["Master Ball"].firstMatch.waitForExistence(timeout: 5) { tap(app.buttons["Give me any item"]) }; shot("08-items")   // iOS 18 sometimes drops a tap while the list is still settling
         tap(app.buttons["Master Ball"].firstMatch); shot("09-cheats-added")
         tap(app.navigationBars["Cheats"].buttons.element(boundBy: 0))
         tap(app.buttons["load-1"]); quit()
