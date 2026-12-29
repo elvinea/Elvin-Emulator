@@ -27,6 +27,11 @@ EmuCore* _Nullable emu_open_file(const char* _Nonnull path, const char* _Nonnull
 int emu_identify(const char* _Nonnull path, uint8_t* _Nonnull header512);
 EmuCore* _Nullable emu_open(const void* _Nonnull rom, size_t size, const char* _Nonnull savePath, double sampleRate);
 void emu_close(EmuCore* _Nullable e);
+/// DS wireless with one other phone. An experiment: see DSCore.h. Set an identity before opening a game to link it.
+typedef void (*EmuAir)(void* _Nullable to, int type, int aid, uint64_t time, const uint8_t* _Nullable data, int size);
+void emu_ds_identity(uint32_t id);
+void emu_ds_link(EmuCore* _Nonnull e, EmuAir _Nullable send, void* _Nullable to);
+void emu_ds_link_in(EmuCore* _Nonnull e, int type, int aid, uint64_t time, const uint8_t* _Nullable data, int size);
 void emu_reset(EmuCore* _Nonnull e);
 bool emu_is_gba(const EmuCore* _Nonnull e);
 bool emu_is_ds(const EmuCore* _Nonnull e);
@@ -65,4 +70,73 @@ void* _Nullable emu_unzip_rom(const void* _Nonnull zip, size_t zipSize, size_t* 
 /// Unpacks one raw-deflate chunk, for the DS cheat library.
 void* _Nullable emu_inflate(const void* _Nonnull data, size_t size, size_t unpacked);
 void emu_free(void* _Nullable p);
+
+// ---- two games joined by a link cable, GB, GBC and GBA ----
+// Runs both in step. The same start and the same keys always give the same result, on any phone.
+// Not thread-safe, apart from emu_link_read_audio.
+typedef struct EmuLink EmuLink;
+EmuLink* _Nonnull emu_link_new(double sampleRate);
+/// Side 0 is the first player. `save` is the contents of the .sav file. `state` picks up from a save state, or NULL starts at the title screen.
+/// `clock` is the time for the game's clock, in seconds: the local time of day read as if it were UTC for GBA, or the real time for GB and GBC.
+bool emu_link_load(EmuLink* _Nonnull l, int side, const void* _Nonnull rom, size_t size, const void* _Nullable save, size_t saveSize, const void* _Nullable state, size_t stateSize, int64_t clock);
+/// Plugs the cable in. Both games must be for the same kind of console: GB and GBC together, or GBA.
+bool emu_link_start(EmuLink* _Nonnull l);
+void emu_link_frame(EmuLink* _Nonnull l, uint32_t keys0, uint32_t keys1, bool sound);
+const uint32_t* _Nonnull emu_link_pixels(const EmuLink* _Nonnull l, int side, unsigned* _Nonnull width, unsigned* _Nonnull height);
+/// Which side you hear.
+void emu_link_listen(EmuLink* _Nonnull l, int side);
+void emu_link_read_audio(EmuLink* _Nonnull l, float* _Nonnull left, float* _Nonnull right, size_t frames);
+double emu_link_fps(const EmuLink* _Nonnull l);
+/// Goes up by one each time a save has finished and settled in both games. Nothing is written to disk: the app does that with emu_link_save.
+uint32_t emu_link_saves(const EmuLink* _Nonnull l);
+/// True while either game is part way through saving.
+bool emu_link_saving(const EmuLink* _Nonnull l);
+/// The last settled save for one side, malloc'd, or NULL if nothing's been saved yet.
+void* _Nullable emu_link_save(EmuLink* _Nonnull l, int side, size_t* _Nonnull size);
+void* _Nullable emu_link_state(EmuLink* _Nonnull l, int side, size_t* _Nonnull size);
+/// A fingerprint of both games' memory, to check two phones still agree.
+uint32_t emu_link_check(EmuLink* _Nonnull l);
+uint32_t emu_link_peek8(EmuLink* _Nonnull l, int side, uint32_t address);
+void emu_link_close(EmuLink* _Nullable l);
+
+// ---- two phones ----
+// The conversation between two phones, whatever carries the bytes. Give it what arrives, send what it hands you.
+// GB, GBC and GBA: both phones run both games and swap only key presses. DS: each runs its own game and swaps wireless packets.
+// Thread-safe, except that only one thread may call emu_net_frame, emu_net_finish and the link's own functions.
+typedef struct EmuNet EmuNet;
+enum { EMU_NET_CALLING, EMU_NET_MET, EMU_NET_STARTING, EMU_NET_RUNNING, EMU_NET_ENDED };
+enum { EMU_NET_OK, EMU_NET_LEFT, EMU_NET_LOST, EMU_NET_VERSION, EMU_NET_SYSTEM, EMU_NET_NO_GAME, EMU_NET_DRIFT, EMU_NET_REFUSED, EMU_NET_FAILED };
+/// `system`: 1 GB or GBC, 2 GBA, 3 DS. `sha1` is 40 hex digits.
+EmuNet* _Nonnull emu_net_new(bool host, const char* _Nonnull name, int system, const char* _Nonnull sha1, const char* _Nonnull title);
+void emu_net_feed(EmuNet* _Nonnull n, const void* _Nonnull data, size_t size);
+/// Waits up to `ms` for something to send. Returns how many bytes it put in `out`, or -1 once there'll never be any more.
+int emu_net_take(EmuNet* _Nonnull n, void* _Nonnull out, int max, int ms);
+/// The connection broke.
+void emu_net_drop(EmuNet* _Nonnull n);
+int emu_net_status(EmuNet* _Nonnull n);
+int emu_net_reason(EmuNet* _Nonnull n);
+/// Once met: 0 the other person's name, 1 their game's title, 2 its sha1.
+void emu_net_peer(EmuNet* _Nonnull n, int what, char* _Nonnull out, size_t max);
+bool emu_net_peer_paused(EmuNet* _Nonnull n);
+/// How long a message takes there and back, in ms.
+int emu_net_ping(EmuNet* _Nonnull n);
+/// Says yes. For GB and GBA, with your game, your save and where you'd got to, and a copy of their game.
+void emu_net_start(EmuNet* _Nonnull n, const void* _Nonnull rom, size_t romSize, const void* _Nullable save, size_t saveSize, const void* _Nullable state, size_t stateSize,
+                   const void* _Nonnull theirRom, size_t theirSize, double sampleRate);
+/// Says yes, for DS. The game must have been opened after emu_ds_identity.
+void emu_net_start_ds(EmuNet* _Nonnull n, EmuCore* _Nonnull ds);
+/// Ends it, telling the other phone why.
+void emu_net_leave(EmuNet* _Nonnull n, int reason);
+/// Runs the next frame. Returns 1 if it ran, 0 if it's still waiting for the other phone (try again shortly), 2 once it's over.
+int emu_net_frame(EmuNet* _Nonnull n, uint32_t keys, bool sound);
+/// Call often while not calling emu_net_frame.
+void emu_net_idle(EmuNet* _Nonnull n, bool paused);
+/// The two games, once running. NULL for DS.
+EmuLink* _Nullable emu_net_link(EmuNet* _Nonnull n);
+int emu_net_side(EmuNet* _Nonnull n);
+/// Your save, each time both phones have safely got past a new one. Malloc'd, or NULL if there's nothing new.
+void* _Nullable emu_net_save(EmuNet* _Nonnull n, size_t* _Nonnull size);
+/// After it's over: lets a save that was under way finish, so a trade is never left half done. Then call emu_net_save.
+void emu_net_finish(EmuNet* _Nonnull n);
+void emu_net_close(EmuNet* _Nullable n);
 #endif

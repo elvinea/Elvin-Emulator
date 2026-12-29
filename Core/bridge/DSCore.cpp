@@ -17,7 +17,23 @@
 #include "../melonds/Platform.h"
 #include "../melonds/Savestate.h"
 
+#include <deque>
+#include <vector>
+
 using namespace melonDS;
+
+// DS wireless, carried to one other phone. Based on how melonDS plays over a network: the game waits up to 25 ms for a reply.
+struct Air {
+	struct Packet { int type; int aid; u64 time; u64 arrived; std::vector<u8> data; };
+	std::mutex m;
+	std::condition_variable c;
+	std::deque<Packet> in;
+	bool there = false;      // the other DS has its wireless on
+	bool heardHost = false;
+	void (*send)(void*, int, int, uint64_t, const uint8_t*, int) = nullptr;
+	void* to = nullptr;
+};
+static std::atomic<uint32_t> identity{0};
 
 struct DSCore {
 	std::unique_ptr<NDS> nds;
@@ -26,6 +42,7 @@ struct DSCore {
 	std::atomic<uint32_t> touch{0};  // bit 31 down, bits 8-15 y, 0-7 x
 	std::atomic<int> blow{0}, lid{0};
 	int saveIn = 0;                  // frames until changed save data is written out
+	Air air;
 	bool touching = false, lidShut = false, stopped = false;
 };
 
@@ -86,6 +103,10 @@ DSCore* ds_open(uint8_t* rom, size_t size, const char* savePath, double rate) {
 	memcpy(u.Nickname, name, 12);
 	u.NameLength = 6;
 	u.Settings = (Firmware::Language) (((u16) u.Settings & ~7) | 1);  // English
+	if (uint32_t id = identity) {  // two consoles need different addresses to hear each other
+		auto& mac = fw.GetHeader().MacAddr;
+		mac[3] = id >> 16; mac[4] = id >> 8; mac[5] = id;
+	}
 	fw.UpdateChecksums();
 	a.Firmware = std::move(fw);
 	d->nds = std::make_unique<NDS>(std::move(a), d);
@@ -188,6 +209,21 @@ int ds_cheats(DSCore* d, const char* t, int* rejected) {
 	}
 	return (int) list.size();
 }
+void ds_identity(uint32_t id) { identity = id; }
+void ds_link(DSCore* d, void (*send)(void*, int, int, uint64_t, const uint8_t*, int), void* to) {
+	std::lock_guard l(d->air.m);
+	d->air.send = send; d->air.to = to; d->air.in.clear(); d->air.there = false;
+	d->air.c.notify_all();
+}
+void ds_link_in(DSCore* d, int type, int aid, uint64_t time, const uint8_t* p, int n) {
+	std::lock_guard l(d->air.m);
+	if (type == 8 || type == 9) d->air.there = type == 8;
+	else if (type >= 0 && type <= 3 && n >= 0 && n <= 2048 && d->air.in.size() < 256) {
+		d->air.there = true;
+		d->air.in.push_back({type, aid, time, Platform::GetMSCount(), std::vector<u8>(p, p + n)});
+	}
+	d->air.c.notify_all();
+}
 uint32_t ds_peek8(DSCore* d, uint32_t a) { return d->nds->MainRAM[a & d->nds->MainRAMMask]; }
 }
 
@@ -240,15 +276,62 @@ void WriteNDSSave(const u8*, u32, u32, u32, void* u) { if (u) me(u)->saveIn = 40
 void WriteGBASave(const u8*, u32, u32, u32, void*) {}
 void WriteFirmware(const Firmware&, u32, u32, void*) {}
 void WriteDateTime(int, int, int, int, int, int, void*) {}
-void MP_Begin(void*) {}
-void MP_End(void*) {}
-int MP_SendPacket(u8*, int, u64, void*) { return 0; }
-int MP_RecvPacket(u8*, u64*, void*) { return 0; }
-int MP_SendCmd(u8*, int, u64, void*) { return 0; }
-int MP_SendReply(u8*, int, u64, u16, void*) { return 0; }
-int MP_SendAck(u8*, int, u64, void*) { return 0; }
-int MP_RecvHostPacket(u8*, u64*, void*) { return 0; }
-u16 MP_RecvReplies(u8*, u64, u16, void*) { return 0; }
+static int airSend(void* u, int type, int aid, u64 t, u8* p, int n) {
+	void (*f)(void*, int, int, uint64_t, const uint8_t*, int); void* to;
+	{ std::lock_guard l(me(u)->air.m); f = me(u)->air.send; to = me(u)->air.to; }
+	if (f) f(to, type, aid, t, p, n);
+	return f ? n : 0;
+}
+void MP_Begin(void* u) { airSend(u, 8, 0, 0, nullptr, 0); std::lock_guard l(me(u)->air.m); me(u)->air.in.clear(); me(u)->air.heardHost = false; }
+void MP_End(void* u) { airSend(u, 9, 0, 0, nullptr, 0); }
+int MP_SendPacket(u8* p, int n, u64 t, void* u) { return airSend(u, 0, 0, t, p, n); }
+int MP_SendCmd(u8* p, int n, u64 t, void* u) { return airSend(u, 1, 0, t, p, n); }
+int MP_SendReply(u8* p, int n, u64 t, u16 aid, void* u) { return airSend(u, 2, aid, t, p, n); }
+int MP_SendAck(u8* p, int n, u64 t, void* u) { return airSend(u, 3, 0, t, p, n); }
+static constexpr u64 STALE = 40;  // ms. Phones on Wi-Fi are slower to answer than PCs on a cable.
+static int airTake(Air& a, std::unique_lock<std::mutex>& l, bool wait, u8* out, u64* t) {
+	auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(25);
+	for (;;) {
+		u64 now = Platform::GetMSCount();
+		while (!a.in.empty() && now - a.in.front().arrived > STALE) a.in.pop_front();
+		while (!a.in.empty() && a.in.front().type == 2) a.in.pop_front();  // a late reply, no use here
+		if (!a.in.empty()) {
+			// Looking for ordinary packets: game traffic nobody was waiting for is already too late
+			Air::Packet p = std::move(a.in.front());
+			a.in.pop_front();
+			if (!wait && p.type != 0) continue;
+			if (p.type == 1) a.heardHost = true;
+			if (!p.data.empty()) memcpy(out, p.data.data(), p.data.size());
+			if (t) *t = p.time;
+			return (int) p.data.size();
+		}
+		if (!wait || !a.send || a.c.wait_until(l, until) == std::cv_status::timeout) return 0;
+	}
+}
+int MP_RecvPacket(u8* p, u64* t, void* u) { Air& a = me(u)->air; std::unique_lock l(a.m); return a.send ? airTake(a, l, false, p, t) : 0; }
+int MP_RecvHostPacket(u8* p, u64* t, void* u) {
+	Air& a = me(u)->air;
+	std::unique_lock l(a.m);
+	if (!a.send || (a.heardHost && !a.there)) return -1;
+	return airTake(a, l, true, p, t);
+}
+u16 MP_RecvReplies(u8* out, u64 time, u16 mask, void* u) {
+	Air& a = me(u)->air;
+	std::unique_lock l(a.m);
+	auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(25);
+	while (a.send && a.there) {
+		while (!a.in.empty()) {
+			Air::Packet p = std::move(a.in.front());
+			a.in.pop_front();
+			if (p.type != 2 || p.time + 32 < time) continue;
+			if (p.data.empty() || p.aid < 1 || p.aid > 15) return 0;  // it heard, but had nothing to say
+			memcpy(out + (p.aid - 1) * 1024, p.data.data(), std::min<size_t>(p.data.size(), 1024));
+			return 1 << p.aid;
+		}
+		if (a.c.wait_until(l, until) == std::cv_status::timeout) break;
+	}
+	return 0;
+}
 int Net_SendPacket(u8*, int, void*) { return 0; }
 int Net_RecvPacket(u8*, void*) { return 0; }
 void Camera_Start(int, void*) {}

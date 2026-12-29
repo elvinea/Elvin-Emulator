@@ -25,6 +25,10 @@ void ds_flush(DSCore* d);
 void* ds_save_state(DSCore* d, size_t* size);
 bool ds_load_state(DSCore* d, const void* data, size_t size);
 int ds_cheats(DSCore* d, const char* text, int* rejected);
+// Wireless play with one other DS. `send` gets each packet to carry across, and ds_link_in takes what arrives. Any thread.
+void ds_identity(uint32_t id);  // used by the next ds_open: 0 for the usual address
+void ds_link(DSCore* d, void (*send)(void* to, int type, int aid, uint64_t time, const uint8_t* data, int size), void* to);
+void ds_link_in(DSCore* d, int type, int aid, uint64_t time, const uint8_t* data, int size);
 uint32_t ds_peek8(DSCore* d, uint32_t address);
 #ifdef __cplusplus
 }
