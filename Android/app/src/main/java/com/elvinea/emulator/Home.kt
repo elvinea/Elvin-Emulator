@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 sealed interface Page {
     data object Shelf : Page
     data object Repos : Page
+    data object Link : Page
     data object Settings : Page
     class Files(val repo: SavedRepo) : Page
     class Play(val game: Game, val rom: Rom, val resume: Boolean) : Page
@@ -60,6 +61,7 @@ fun Home() {
     when (val p = page) {
         Page.Shelf -> Shelf { page = it }
         Page.Repos -> Repos({ page = Page.Shelf }) { page = Page.Files(it) }
+        Page.Link -> WebGamePage { page = Page.Shelf }
         Page.Settings -> SettingsPage { page = Page.Shelf }
         is Page.Files -> RepoFiles(p.repo) { page = Page.Repos }
         is Page.Play -> key(p) { Player(p) { page = Page.Shelf } }
@@ -107,14 +109,16 @@ private fun Shelf(go: (Page) -> Unit) {
             IconButton({ add = true }) { Icon(Icons.Default.Add, "Add games") }
             DropdownMenu(add, { add = false }) {
                 DropdownMenuItem({ Text("Copy from a repo") }, { add = false; go(Page.Repos) })
+                DropdownMenuItem({ Text("Download from a link") }, { add = false; go(Page.Link) })
                 DropdownMenuItem({ Text("Add from this phone") }, { add = false; pick.launch(arrayOf("*/*")) })
             }
         }
     }) { inset ->
         if (games.isEmpty()) Column(Modifier.fillMaxSize().padding(inset).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Text("No games yet", style = MaterialTheme.typography.headlineSmall)
-            Text("Copy them from a GitHub repo, or pick files already on this phone.", Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text("Copy them from a GitHub repo, download one from a link, or pick files already on this phone.", Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Button({ go(Page.Repos) }) { Text("Copy from a repo") }
+            TextButton({ go(Page.Link) }) { Text("Download from a link") }
             TextButton({ pick.launch(arrayOf("*/*")) }) { Text("Add from this phone") }
         } else LazyVerticalGrid(GridCells.Adaptive(152.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, inset.calculateTopPadding() + 8.dp, 16.dp, inset.calculateBottomPadding() + 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {

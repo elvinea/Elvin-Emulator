@@ -138,6 +138,40 @@ class AppTest {
         srv.close(); says("Couldn't reach") { repo("games", "good").list() }
     }
 
+    @Test fun gameLinks() {
+        for ((a, b) in listOf("https://www.dropbox.com/scl/fi/a/My%20Game.zip?rlkey=k&dl=0" to "https://www.dropbox.com/scl/fi/a/My%20Game.zip?rlkey=k&dl=1",
+            "https://drive.google.com/file/d/ID_1/view?usp=sharing" to "https://drive.usercontent.google.com/download?id=ID_1&export=download&confirm=t",
+            "https://drive.google.com/open?id=ID_1" to "https://drive.usercontent.google.com/download?id=ID_1&export=download&confirm=t",
+            "github.com/a/b/blob/main/x/y.gba" to "https://github.com/a/b/raw/main/x/y.gba", " http://my.site/g.nds\n" to "https://my.site/g.nds")) assertEquals(b, WebGame.link(a))
+        for (t in listOf("", "hello", "ftp://a.b/c.gba", "file:///etc/x.gba", "https://")) assertNull(t, WebGame.link(t))
+        assertEquals("My Game v1.2.zip", WebGame.name("My Game v1.2.zip", 2, true)); assertEquals("My Game v1.2.gba", WebGame.name("My Game v1.2", 2, false)); assertEquals("download.nds", WebGame.name("download.php", 3, false))
+        assertEquals("x.gbc", WebGame.name("../.x.GBC", 1, false)); assertEquals("Downloaded game.gb", WebGame.name("", 1, false))
+        val u = java.net.URL("https://a.b/c/My%20Game.gba?x=1")
+        assertEquals("My Game.gba", WebGame.suggested(null, u)); assertEquals("a b.nds", WebGame.suggested("attachment; filename=\"a b.nds\"", u)); assertEquals("é.zip", WebGame.suggested("attachment; filename=\"x.zip\"; filename*=UTF-8''%C3%A9.zip", u))
+    }
+    @Test fun gameFromALink() {
+        val ds = c.assets.open("testrom.nds").use { it.readBytes() }
+        val srv = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) { while (!srv.isClosed) try { srv.accept().use { s ->
+            val r = s.getInputStream().bufferedReader(); val path = r.readLine().split(" ")[1]; while (!r.readLine().isNullOrEmpty()) {}
+            val (code, body) = when (path) {
+                "/Link%20Game.gba" -> 200 to rom(); "/get?id=3" -> 200 to ds; "/go" -> 302 to ByteArray(0)
+                "/page" -> 200 to "<!DOCTYPE html><html>".toByteArray(); "/a.7z" -> 200 to byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 1)
+                "/bad.zip" -> 200 to byteArrayOf(0x50, 0x4B, 3, 4, 0, 0); "/junk.gba" -> 200 to ByteArray(4000); "/cut.gba" -> 200 to rom(); "/no" -> 403 to ByteArray(0); else -> 404 to ByteArray(0)
+            }
+            val more = if (code == 302) "Location: /get?id=3\r\n" else if (path == "/get?id=3") "Content-Disposition: attachment; filename=\"Link DS.nds\"\r\n" else ""
+            s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Length: ${body.size + if (path == "/cut.gba") 999 else 0}\r\nConnection: close\r\n$more\r\n".toByteArray()); write(body); flush() }
+        } } catch (e: java.io.IOException) {} }
+        fun get(p: String, stop: Boolean = false) = WebGame.fetch("http://127.0.0.1:${srv.localPort}/$p", java.util.concurrent.atomic.AtomicBoolean(stop)) {}
+        listOf("Link Game.gba", "Link DS.nds").forEach { Game(it).path.delete() }
+        val a = get("Link%20Game.gba"); assertEquals("Link Game.gba", a.file); assertEquals("GBA", Rom.load(a).system)
+        val b = get("go"); assertEquals("Link DS.nds", b.file); assertTrue(Rom.load(b).isDs)
+        for ((p, m) in listOf("page" to "web page", "a.7z" to ".7z", "bad.zip" to "in that zip", "junk.gba" to "isn't a Game Boy", "no" to "wouldn't let", "gone" to "nothing at that link", "cut.gba" to "didn't finish", "Link%20Game.gba" to "already have"))
+            assertThrows(Problem::class.java) { get(p) }.message!!.let { assertTrue("$p: $it", it.contains(m)) }
+        assertThrows(WebGame.Stopped::class.java) { get("Link%20Game.gba", true) }
+        assertTrue(Folders.games.list()!!.none { it.startsWith(".link") }); a.path.delete(); b.path.delete(); srv.close()
+    }
+
     // ---- the screens ----
     private fun shot(n: String) {
         ui.waitForIdle(); SystemClock.sleep(900)
@@ -194,6 +228,9 @@ class AppTest {
         ui.waitForIdle(); tap("Paste"); await(hasText("2 found")); tap("Rare Candy"); shot("28-web-found"); tap("Add 1"); await(hasText("Added by you")); await(hasText("Rare Candy"))
         ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Keep playing")); repeat(3) { ui.onNode(hasScrollAction()).performTouchInput { swipeUp() } }; tap("Back to games"); await(hasContentDescription("Add games")); shot("26-games-ds")
         ui.onNodeWithContentDescription("Add games").performClick(); tap("Copy from a repo"); await(hasText("Add repo")); shot("11-repos")
+        ui.onNodeWithContentDescription("Back").performClick()
+        await(hasContentDescription("Add games")); ui.onNodeWithContentDescription("Add games").performClick(); tap("Download from a link"); await(hasText("Link to the game file"))
+        ui.onNode(hasSetTextAction()).performTextInput("ftp://x"); tap("Download"); await(hasText("look like a link", substring = true)); shot("29-game-link")
         ui.onNodeWithContentDescription("Back").performClick()
         await(hasContentDescription("Settings")); ui.onNodeWithContentDescription("Settings").performClick(); shot("12-settings")
         s.close()

@@ -218,6 +218,41 @@ final class UnitTests: XCTestCase {
         await fails(.empty) { _ = try await GameRepo(owner: "me", name: "empty", token: "good", session: s).list() }
     }
 
+    func testGameLinks() {
+        for (a, b) in [("https://www.dropbox.com/scl/fi/a/My%20Game.zip?rlkey=k&dl=0", "https://www.dropbox.com/scl/fi/a/My%20Game.zip?rlkey=k&dl=1"),
+                       ("https://drive.google.com/file/d/ID_1/view?usp=sharing", "https://drive.usercontent.google.com/download?id=ID_1&export=download&confirm=t"),
+                       ("https://drive.google.com/open?id=ID_1", "https://drive.usercontent.google.com/download?id=ID_1&export=download&confirm=t"),
+                       ("github.com/a/b/blob/main/x/y.gba", "https://github.com/a/b/raw/main/x/y.gba"), (" http://my.site/g.nds\n", "https://my.site/g.nds")] { XCTAssertEqual(WebGame.link(a)?.absoluteString, b) }
+        for t in ["", "hello", "ftp://a.b/c.gba", "file:///etc/x.gba", "https://"] { XCTAssertNil(WebGame.link(t), t) }
+        XCTAssertEqual(WebGame.name("My Game v1.2.zip", kind: 2, zip: true), "My Game v1.2.zip"); XCTAssertEqual(WebGame.name("My Game v1.2", kind: 2, zip: false), "My Game v1.2.gba")
+        XCTAssertEqual(WebGame.name("download.php", kind: 3, zip: false), "download.nds"); XCTAssertEqual(WebGame.name("../.x.GBC", kind: 1, zip: false), "x.gbc"); XCTAssertEqual(WebGame.name(nil, kind: 1, zip: false), "Downloaded game.gb")
+    }
+    func testGameFromALink() async throws {
+        Folders.make()
+        let cfg = URLSessionConfiguration.ephemeral; cfg.protocolClasses = [FakeGitHub.self]
+        let rom = try Data(contentsOf: Bundle.main.url(forResource: "testrom", withExtension: "gba")!), ds = try Data(contentsOf: Bundle.main.url(forResource: "testrom", withExtension: "nds")!)
+        FakeGitHub.answer = { r in
+            switch r.url!.path {
+            case "/Link%20Game.gba", "/Link Game.gba": return (200, rom)
+            case "/Link DS.nds": return (200, ds)
+            case "/page": return (200, Data("<!DOCTYPE html><html>".utf8))
+            case "/a.7z": return (200, Data([0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]))
+            case "/bad.zip": return (200, Data([0x50, 0x4B, 3, 4, 0, 0]))
+            case "/junk.gba": return (200, Data(count: 4000))
+            case "/no": return (403, Data())
+            default: return (404, Data())
+            }
+        }
+        for n in ["Link Game.gba", "Link DS.nds"] { try? FileManager.default.removeItem(at: Folders.games.appendingPathComponent(n)) }
+        let w = WebGame(session: URLSession(configuration: cfg))
+        let a = try await w.add("https://my.site/Link%20Game.gba"); XCTAssertEqual(a, "Link Game.gba"); XCTAssertEqual(try Rom.load(Game(file: a)).system, "GBA")
+        let b = try await w.add("https://my.site/Link%20DS.nds"); XCTAssertTrue(try Rom.load(Game(file: b)).isDS)
+        for (p, e) in [("page", WebGame.Problem.page), ("a.7z", .archive), ("bad.zip", .emptyZip), ("junk.gba", .notAGame), ("no", .refused), ("gone", .nothing), ("Link%20Game.gba", .have("Link Game"))] {
+            do { _ = try await w.add("https://my.site/" + p); XCTFail(p) } catch { XCTAssertEqual(error as? WebGame.Problem, e, p) }
+        }
+        for n in [a, b] { try? FileManager.default.removeItem(at: Folders.games.appendingPathComponent(n)) }
+    }
+
     @MainActor func testCheatsEndToEnd() async throws {
         let g = put("Cheat Test.gba", code: "BPRE")
         let list = CheatList(game: g, rom: try Rom.load(g))

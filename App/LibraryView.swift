@@ -6,6 +6,7 @@ struct LibraryView: View {
     @State private var playing: Launch?
     @State private var cheatsFor: Launch?
     @State private var showRepo = false
+    @State private var showLink = false
     @State private var showSettings = false
     @State private var picking = false
     @State private var removing: Game?
@@ -26,12 +27,14 @@ struct LibraryView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { showRepo = true } label: { Label("Copy from a repo", systemImage: "arrow.down.circle") }
+                        Button { showLink = true } label: { Label("Download from a link", systemImage: "link") }
                         Button { picking = true } label: { Label("Add from Files", systemImage: "folder") }
                     } label: { Image(systemName: "plus").foregroundStyle(Color.accentColor) }.accessibilityLabel("Add games")
                 }
             }
         }
         .sheet(isPresented: $showRepo) { ReposView() }
+        .sheet(isPresented: $showLink) { WebGameView() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $cheatsFor) { l in CheatsView(list: CheatList(game: l.game, rom: l.rom)) }
         .fullScreenCover(item: $playing, onDismiss: library.refresh) { l in PlayerView(launch: l) }
@@ -68,10 +71,11 @@ struct LibraryView: View {
     private var empty: some View {
         VStack(spacing: 14) {
             Text("No games yet").font(.title2.bold())
-            Text("Copy them from a GitHub repo, or pick files already on this iPhone.")
+            Text("Copy them from a GitHub repo, download one from a link, or pick files already on this iPhone.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button { showRepo = true } label: { Text("Copy from a repo").frame(maxWidth: 260).padding(.vertical, 6) }.buttonStyle(.borderedProminent)
-            Button("Add from Files") { picking = true }.padding(.top, 2)
+            Button("Download from a link") { showLink = true }.padding(.top, 2)
+            Button("Add from Files") { picking = true }
         }
         .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

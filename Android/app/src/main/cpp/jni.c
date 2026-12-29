@@ -49,6 +49,15 @@ F(jbyteArray, dsHeader)(JNIEnv* v, jclass c, jbyteArray path) {
 	free(p);
 	return k == 3 ? bytes(v, head, 512) : NULL;
 }
+/// 0 not a game, 1 Game Boy, 2 GBA, 3 DS. Looks inside zips.
+F(jint, identify)(JNIEnv* v, jclass c, jbyteArray path) {
+	size_t n;
+	uint8_t head[512];
+	char* p = copy(v, path, &n);
+	int k = emu_identify(p, head);
+	free(p);
+	return k;
+}
 F(jboolean, isDs)(JNIEnv* v, jclass c, jlong h) { return emu_is_ds(E(h)); }
 F(void, touch)(JNIEnv* v, jclass c, jlong h, jboolean down, jint x, jint y) { emu_touch(E(h), down, x, y); }
 F(void, blow)(JNIEnv* v, jclass c, jlong h, jint n) { emu_blow(E(h), n); }

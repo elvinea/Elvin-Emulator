@@ -8,6 +8,7 @@ object Native {
     @JvmStatic external fun open(rom: ByteArray, savePath: ByteArray): Long
     @JvmStatic external fun openFile(path: ByteArray, savePath: ByteArray): Long
     @JvmStatic external fun dsHeader(path: ByteArray): ByteArray?
+    @JvmStatic external fun identify(path: ByteArray): Int
     @JvmStatic external fun isDs(h: Long): Boolean
     @JvmStatic external fun touch(h: Long, down: Boolean, x: Int, y: Int)
     @JvmStatic external fun blow(h: Long, frames: Int)

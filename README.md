@@ -18,6 +18,9 @@ Open [ElvinEmulator.apk](https://github.com/elvinea/Elvin-Emulator/releases/down
 
 No repo is built into the app. Games are copied onto the phone, so they keep working if you delete the repo later.
 
+### From a link or your phone
+**+** > **Download from a link** takes a direct https link to a `.zip`, `.gba`, `.gb`, `.gbc` or `.nds` file, including Dropbox, Google Drive and GitHub share links. Only download games you own or that are free to share. **Add from Files** (or **Add from this phone**) takes files you already have.
+
 ## Controllers
 A and B match. For GBA, X is also B and Y is Start. For DS, X and Y match and the left trigger is Start. View/Options is Select, L and R match, and holding the right trigger fast-forwards. The Menu button opens the game menu.
 
