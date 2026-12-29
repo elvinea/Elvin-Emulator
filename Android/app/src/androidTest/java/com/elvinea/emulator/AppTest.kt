@@ -272,7 +272,7 @@ class AppTest {
         tap("Get codes from the web"); await(hasText("Use a link"))
         (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).let { m -> s.onActivity { m.setPrimaryClip(android.content.ClipData.newPlainText("x", "Rare Candy\n94000130 FFFB0000\nD2000000 00000000\n\nMax Money\n02101D40 000F423F")) } }
         ui.waitForIdle(); tap("Paste"); await(hasText("2 found")); tap("Rare Candy"); shot("28-web-found"); tap("Add 1"); await(hasText("Added by you")); await(hasText("Rare Candy"))
-        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); tap("Keep playing"); SystemClock.sleep(800); leave(s); tapDesc("Back to games")
+        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); tap("Keep playing"); SystemClock.sleep(7000); leave(s)   /* the system's own "pasted" pop-ups have to go first */; tapDesc("Back to games")
         tapDesc("Add games"); tap("Copy from a repo"); await(hasText("Add repo")); shot("29-repos")
         ui.onNodeWithContentDescription("Back").performClick()
         tapDesc("Add games"); tap("Download from a link"); await(hasText("Link to the game file"))
