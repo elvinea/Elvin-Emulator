@@ -1,0 +1,50 @@
+Attributes: Application, 0x10477f830, pid: 16594, label: 'Emulator'
+Element subtree:
+ →Application, 0x10477f830, pid: 16594, label: 'Emulator'
+    Window (Main), 0x104780910, {{0.0, 0.0}, {393.0, 852.0}}
+      Other, 0x104780d80, {{0.0, 0.0}, {393.0, 852.0}}
+        Other, 0x104780ea0, {{0.0, 0.0}, {393.0, 852.0}}
+          Other, 0x104780a30, {{0.0, 0.0}, {393.0, 852.0}}
+            Other, 0x104780b50, {{0.0, 0.0}, {393.0, 852.0}}
+              Other, 0x104780fc0, {{0.0, 0.0}, {393.0, 852.0}}
+                NavigationBar, 0x1047810e0, {{0.0, 53.7}, {393.0, 96.0}}, identifier: 'Games'
+                  Other, 0x104781200, {{16.0, 58.3}, {35.0, 35.0}}, identifier: 'gearshape', label: 'Settings'
+                    Other, 0x104781320, {{16.0, 58.3}, {35.0, 35.0}}
+                      Button, 0x104781440, {{16.0, 58.3}, {35.0, 35.0}}, identifier: 'gearshape', label: 'Settings'
+                  Other, 0x104781560, {{345.7, 60.7}, {31.3, 30.0}}, label: 'Add games'
+                    Other, 0x104781680, {{345.7, 60.7}, {31.3, 30.0}}
+                      Button, 0x1047817a0, {{345.7, 60.7}, {31.3, 30.0}}, label: 'Add games'
+                        Button, 0x1047818c0, {{345.7, 60.7}, {31.3, 30.0}}
+                          Other, 0x1047819e0, {{345.7, 60.7}, {31.3, 30.0}}
+                            Image, 0x104781b00, {{345.7, 60.7}, {31.3, 30.0}}, identifier: 'plus', label: 'Add'
+                  StaticText, 0x104781c20, {{16.0, 101.3}, {111.0, 40.7}}, label: 'Games'
+                Other, 0x104781d40, {{0.0, 0.0}, {393.0, 852.0}}
+                  Other, 0x104781e60, {{0.0, 0.0}, {393.0, 852.0}}
+                    Other, 0x104781f80, {{0.0, 0.0}, {393.0, 852.0}}
+                      Other, 0x1047820a0, {{0.0, 0.0}, {393.0, 852.0}}
+                        ScrollView, 0x1047821c0, {{0.0, 0.0}, {393.0, 852.0}}
+                          Other, 0x1047822e0, {{0.0, 149.7}, {393.0, 376.0}}
+                            Other, 0x104782400, {{16.0, 165.7}, {361.0, 344.0}}
+                              Button, 0x104782520, {{16.0, 165.7}, {172.7, 161.0}}, label: 'Button Test'
+                                StaticText, 0x104782640, {{56.4, 213.0}, {91.7, 20.3}}, label: 'Button Test'
+                                StaticText, 0x104782760, {{16.0, 288.7}, {80.7, 38.0}}, label: 'Button Test'
+                              Button, 0x104782880, {{204.7, 165.7}, {172.3, 161.0}}, label: 'Hyrule Demo'
+                                StaticText, 0x1047829a0, {{239.1, 213.0}, {103.3, 20.3}}, label: 'Hyrule Demo'
+                                StaticText, 0x104782ac0, {{204.5, 288.7}, {91.3, 38.0}}, label: 'Hyrule Demo'
+                              Button, 0x104782be0, {{16.0, 348.7}, {172.7, 161.0}}, label: 'Kanto Demo'
+                                Image, 0x104782d00, {{16.0, 348.7}, {172.7, 115.0}}
+                                StaticText, 0x104782e20, {{16.0, 471.7}, {86.0, 38.0}}, label: 'Kanto Demo'
+                              Button, 0x104782f40, {{204.7, 348.7}, {172.3, 161.0}}, label: 'Mushroom Demo'
+                                StaticText, 0x104783060, {{222.8, 396.0}, {136.0, 20.3}}, label: 'Mushroom Demo'
+                                StaticText, 0x104783180, {{204.5, 471.7}, {120.0, 38.0}}, label: 'Mushroom Demo'
+                          Other, 0x1047832a0, {{360.0, 103.0}, {30.0, 699.7}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x1047833c0, {{387.0, 398.3}, {3.0, 401.3}}
+                          Other, 0x1047834e0, {{360.0, 103.0}, {30.0, 699.7}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x104783600, {{387.0, 398.3}, {3.0, 401.3}}
+Path to element:
+ →Application, 0x10477f830, pid: 16594, label: 'Emulator'
+Query chain:
+ →Find: Target Application 'com.elvinea.emulator'
+  Output: {
+    Application, 0x1047802b0, pid: 16594, label: 'Emulator'
+  }
