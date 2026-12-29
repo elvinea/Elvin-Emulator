@@ -28,6 +28,8 @@ class PadView(c: Context) : View(c) {
     /** Pokemon and other games that only move in four directions. */
     var fourWay = false
     private var way = 0
+    /** Linked games can't be sped up. */
+    var noFast = false
     var onSwap: () -> Unit = {}
     var onStylus: (Pair<Float, Float>?) -> Unit = {}
     private var pen = -1
@@ -54,7 +56,7 @@ class PadView(c: Context) : View(c) {
         if (!n.contentEquals(safe)) { safe = n; relayout() }
     }
     private fun relayout() {
-        if (width > 0 && height > 0) pad = PadLayout(width / dp, height / dp, safe[0], safe[1], safe[2], safe[3], gba, showPad, ds, pair)
+        if (width > 0 && height > 0) pad = PadLayout(width / dp, height / dp, safe[0], safe[1], safe[2], safe[3], gba, showPad, ds, pair).also { if (noFast) it.keys.remove(Key.FAST) }
         invalidate()
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { release(); relayout() }

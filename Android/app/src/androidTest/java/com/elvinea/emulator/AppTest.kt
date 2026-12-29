@@ -192,7 +192,7 @@ class AppTest {
         val a = putLink("Link A.gba"); val b = putLink("Link B.gba"); val e = Emulator.open(a, Rom.load(a), b, Rom.load(b), true)!!
         var last: Bitmap? = null; e.onFrame = { last = it }; e.play(); SystemClock.sleep(1500); e.chosen = 1; e.keys(1); SystemClock.sleep(1500); e.close()
         assertEquals(240, last!!.width); assertEquals(320, last!!.height)
-        assertNotEquals(0xFF.toByte(), b.save.readBytes()[0]); assertEquals(0xFF.toByte(), a.save.readBytes()[0]); assertTrue(a.auto.exists && b.auto.exists); a.path.delete(); b.path.delete()
+        assertNotEquals(0xFF.toByte(), b.save.readBytes()[0]); assertFalse("only the second game saved", Vault.hasSave(a)); assertTrue(a.auto.exists && b.auto.exists); a.path.delete(); b.path.delete()
     }
     /** Two whole sessions over a real network connection, on one phone. */
     @Test fun twoPhones() {
@@ -207,7 +207,7 @@ class AppTest {
         x.play(); y.play(); SystemClock.sleep(1000); x.keys(1); SystemClock.sleep(500); x.keys(0); SystemClock.sleep(3000); println("FRAMES linked: $nx $ny")
         assertTrue("$nx $ny", nx > 60 && ny > 60); assertNotEquals("saved while playing", 0xFF.toByte(), a.save.readBytes().firstOrNull() ?: 0xFF.toByte())
         x.close(); ins.runOnMainSync { host.finish(null) }; assertTrue(until(5) { why >= 0 }); assertEquals(NetReason.LEFT, why); y.close(); ins.runOnMainSync { guest.finish(null) }
-        assertEquals(0xFF.toByte(), b.save.readBytes()[0]); assertTrue(a.auto.exists && b.auto.exists); SystemClock.sleep(1000); a.path.delete(); b.path.delete()
+        assertFalse("only the host saved", Vault.hasSave(b)); assertTrue(a.auto.exists && b.auto.exists); SystemClock.sleep(1000); a.path.delete(); b.path.delete()
     }
 
     // ---- the screens ----
@@ -229,7 +229,7 @@ class AppTest {
         return seen
     }
     private fun tapDesc(t: String) { await(hasContentDescription(t)); ui.onNodeWithContentDescription(t).performClick() }
-    private fun leave(s: ActivityScenario<MainActivity>) { touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }; tap("Leave game"); await(hasContentDescription("Play")) }
+    private fun leave(s: ActivityScenario<MainActivity>) { touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); repeat(3) { ui.onNode(hasScrollAction()).performTouchInput { swipeUp() } }; tap("Leave game"); await(hasContentDescription("Play")) }
     @Test fun walkthrough() {
         val s = ActivityScenario.launch<MainActivity>(Intent(c, MainActivity::class.java).putExtra("demo", true))
         await(hasContentDescription("Kanto Demo")); shot("01-games")

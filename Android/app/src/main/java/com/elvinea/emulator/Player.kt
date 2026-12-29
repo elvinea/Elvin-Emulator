@@ -66,7 +66,7 @@ fun Player(p: Page.Play, leave: () -> Unit) {
             onMenu = { menu = true }
             onFast = { fast = it }
             onWake = { act.padSeen = false }
-            fourWay = p.rom.fourWay
+            fourWay = p.rom.fourWay; noFast = linked
             if (emu.isDs) ds = prefs.getInt("dsScreens", 0)
             if (p.link is Cable.Pair) {
                 ds = 0; pair = if (gba) 2f / 3 else 0.9f
