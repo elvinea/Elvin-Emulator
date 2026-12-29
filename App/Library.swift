@@ -10,6 +10,10 @@ enum Folders {
     static let states = docs.appendingPathComponent("States", isDirectory: true)
     static func make() {
         for d in [games, saves, cheats, states] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        // Games can be copied again, so don't fill an iCloud backup with them. Saves are still backed up.
+        var g = games, v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? g.setResourceValues(v)
     }
 }
 
@@ -27,6 +31,8 @@ struct Game: Identifiable, Hashable {
     var title: String {
         var t = base.replacingOccurrences(of: "_ ", with: ": ").replacingOccurrences(of: "_", with: " ")
         t = t.replacingOccurrences(of: #"\s*[\(\[][^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
+        // GitHub turns spaces into dots in Release file names
+        if !base.contains(" ") { t = t.replacingOccurrences(of: #"\.(?!\d)|(?<!\d)\."#, with: " ", options: .regularExpression) }
         t = t.trimmingCharacters(in: .whitespaces)
         for article in [", The", ", A"] {
             if let r = t.range(of: article + ":") ?? t.range(of: article + " -") {
@@ -36,11 +42,11 @@ struct Game: Identifiable, Hashable {
         }
         return t.isEmpty ? base : t
     }
-    static let extensions: Set<String> = ["gba", "gb", "gbc", "zip"]
+    static let extensions: Set<String> = ["gba", "gb", "gbc", "nds", "zip"]
     static func isGame(_ name: String) -> Bool { extensions.contains((name as NSString).pathExtension.lowercased()) }
 }
 
-/// The ROM in memory, plus what its header says it is.
+/// What a game's header says it is, plus the ROM itself. DS games can be 512 MB, so for those `data` is empty and the engine reads the file.
 struct Rom {
     let data: Data
     let system: String
@@ -51,13 +57,17 @@ struct Rom {
         var errorDescription: String? {
             switch self {
             case .unreadable: return "The file couldn't be read. Try copying it again."
-            case .notInZip: return "There's no .gba, .gb or .gbc game in this zip, or the zip is damaged."
-            case .notARom: return "This doesn't look like a Game Boy game."
+            case .notInZip: return "There's no .gba, .gb, .gbc or .nds game in this zip, or the zip is damaged."
+            case .notARom: return "This doesn't look like a Game Boy or DS game."
             }
         }
     }
 
+    var isDS: Bool { system == "NDS" }
+
     static func load(_ game: Game) throws -> Rom {
+        var head = [UInt8](repeating: 0, count: 512)
+        if emu_identify(game.url.path, &head) == 3 { return Rom(dsHeader: head, name: game.file) }
         guard let raw = try? Data(contentsOf: game.url), !raw.isEmpty else { throw Problem.unreadable }
         guard raw.starts(with: [0x50, 0x4B, 3, 4]) else { return try Rom(raw, name: game.file) }
         var size = 0
@@ -66,6 +76,13 @@ struct Rom {
         guard let p else { throw Problem.notInZip }
         defer { emu_free(p) }
         return try Rom(Data(bytes: p, count: size), name: game.file)
+    }
+
+    private init(dsHeader b: [UInt8], name: String) {
+        data = Data()
+        system = "NDS"
+        info = ["sys": "NDS", "name": name, "title": String(decoding: b[0..<12].prefix { $0 != 0 }.filter { $0 < 0x80 }, as: UTF8.self),
+                "code": String(decoding: b[12..<16].filter { $0 > 0x20 && $0 < 0x80 }, as: UTF8.self), "rev": String(b[0x1E]), "crc": "", "sha1": ""]
     }
 
     init(_ d: Data, name: String) throws {
@@ -129,17 +146,25 @@ final class Library: ObservableObject {
             let ok = u.startAccessingSecurityScopedResource()
             defer { if ok { u.stopAccessingSecurityScopedResource() } }
             let name = u.lastPathComponent
-            guard let to = Library.destination(for: name), let d = try? Data(contentsOf: u) else { left.append(name); continue }
+            guard let to = Library.destination(for: name) else { left.append(name); continue }
             if FileManager.default.fileExists(atPath: to.path), !Game.isGame(name) { left.append(name + " (already here)"); continue }
-            do { try d.write(to: to, options: .atomic) } catch { left.append(name) }
+            do { try Library.put(copyOf: u, at: to) } catch { left.append(name) }
         }
         refresh()
         return left.isEmpty ? nil : "Not added: " + left.joined(separator: ", ")
     }
 
+    /// Copies beside the target first, then swaps, so a full phone never leaves half a file. Never loads the file into memory.
+    nonisolated static func put(copyOf from: URL, at to: URL) throws {
+        let fm = FileManager.default, side = to.deletingLastPathComponent().appendingPathComponent(".new-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: side) }
+        try fm.copyItem(at: from, to: side)
+        if fm.fileExists(atPath: to.path) { _ = try fm.replaceItemAt(to, withItemAt: side) } else { try fm.moveItem(at: side, to: to) }
+    }
+
     nonisolated static func destination(for name: String) -> URL? {
         switch (name as NSString).pathExtension.lowercased() {
-        case "gba", "gb", "gbc", "zip": return Folders.games.appendingPathComponent(name)
+        case "gba", "gb", "gbc", "nds", "zip": return Folders.games.appendingPathComponent(name)
         case "sav": return Folders.saves.appendingPathComponent(name)
         case "cheats": return Folders.cheats.appendingPathComponent(name)
         default: return nil

@@ -139,7 +139,7 @@ struct ReposView: View {
                     Button("Add repo") { add() }.disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
                     if let problem { Text(problem).font(.subheadline).foregroundStyle(.red) }
                 } header: { Text("Add a repo") } footer: {
-                    Text("Games are copied onto this iPhone, so you can delete the repo afterwards and they'll still play.\n\nFor a private repo, make a key on GitHub: Settings, Developer settings, Fine-grained tokens. Choose only that repo, with Contents: Read-only. It's kept in this iPhone's Keychain.")
+                    Text("For files over 25 MB, attach them to a Release in the repo. The app finds those too.\n\nGames are copied onto this iPhone, so you can delete the repo afterwards and they'll still play.\n\nFor a private repo, make a key on GitHub: Settings, Developer settings, Fine-grained tokens. Choose only that repo, with Contents: Read-only. It's kept in this iPhone's Keychain.")
                 }
             }
             .navigationTitle("Repos").navigationBarTitleDisplayMode(.inline)
@@ -204,7 +204,7 @@ struct RepoFilesView: View {
     @ViewBuilder private func files(_ l: RepoListing) -> some View {
         let waiting = sync.waiting
         Section {
-            if l.files.isEmpty { Text("There are no games in this repo yet. It looks for .gba, .gb, .gbc and .zip files, plus .sav and .cheats.").foregroundStyle(.secondary) }
+            if l.files.isEmpty { Text("There are no games in this repo yet. It looks for .gba, .gb, .gbc, .nds and .zip files, here and in its Releases, plus .sav and .cheats.").foregroundStyle(.secondary) }
             if !waiting.isEmpty {
                 Button { Task { await sync.copy(waiting, from: remote, into: library) } } label: {
                     HStack {
@@ -221,7 +221,9 @@ struct RepoFilesView: View {
                         Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if sync.copying == f.name { ProgressView() } else {
+                    if sync.copying == f.name {
+                        if f.size > 5_000_000 { Text("\(Int(sync.fraction * 100))%").monospacedDigit().foregroundStyle(.secondary) } else { ProgressView() }
+                    } else {
                         switch sync.status(f) {
                         case .here: Image(systemName: "checkmark").foregroundStyle(.green).accessibilityLabel("On this iPhone")
                         case .new, .changed:
@@ -264,6 +266,8 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("Version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                     Link("mGBA 0.10.5 by Jeffrey Pfau (MPL 2.0)", destination: URL(string: "https://github.com/mgba-emu/mgba")!)
+                    Link("melonDS 1.1 by Arisotura and team (GPL 3)", destination: URL(string: "https://github.com/melonDS-emu/melonDS")!)
+                    Link("This app's source code (GPL 3)", destination: URL(string: "https://github.com/elvinea/Elvin-Emulator")!)
                     Link("Published codes: libretro database", destination: URL(string: "https://github.com/libretro/libretro-database")!)
                 } header: { Text("About") } footer: { Text("Your games, saves, cheats and save states are in the Files app under On My iPhone, Elvin Emulator.") }
             }

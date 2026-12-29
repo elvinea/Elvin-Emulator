@@ -19,9 +19,10 @@ struct CheatsList: View {
 
     /// Entries in the file that aren't a library cheat: items, wild Pokémon, pasted codes, imports.
     private var mine: [CheatSet] {
-        let known = Set(list.match?.cheats.map(\.n) ?? [])
-        return list.sets.filter { !known.contains($0.n) }
+        list.sets.filter { !list.known.contains($0.n) }
     }
+    /// DS games can have thousands, so those get a short list of the best ones and a folder for each kind.
+    private var isBig: Bool { (list.match?.cheats.count ?? 0) > 150 }
     private var groups: [(String, [Cheat])] {
         let all = (list.match?.cheats ?? []).filter { search.isEmpty || ($0.n + " " + $0.d + " " + $0.c).localizedCaseInsensitiveContains(search) }
         var order: [String] = [], by: [String: [Cheat]] = [:]
@@ -43,6 +44,7 @@ struct CheatsList: View {
                             if !m.species.isEmpty { NavigationLink { WildPicker(list: list, match: m) } label: { Label("Choose the next wild Pokémon", systemImage: "leaf") } }
                         }
                     }
+                    Section { Button { showCode = true } label: { Label("Add your own code", systemImage: "plus") } }
                     if !mine.isEmpty {
                         Section("Added by you") {
                             ForEach(mine) { s in
@@ -52,19 +54,31 @@ struct CheatsList: View {
                         }
                     }
                 }
-                ForEach(groups, id: \.0) { name, cheats in
-                    Section {
-                        ForEach(cheats) { c in
-                            Toggle(isOn: Binding(get: { list.isOn(c) }, set: { _ in list.toggle(c) })) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(c.n)
-                                    if !c.d.isEmpty { Text(c.d).font(.caption).foregroundStyle(.secondary) }
-                                }
+                if isBig {
+                    if search.isEmpty {
+                        let on = m.cheats.filter(list.isOn)
+                        if !on.isEmpty { Section("Switched on") { ForEach(on) { CheatRow(list: list, cheat: $0) } } }
+                        let best = m.cheats.filter { ($0.p ?? 0) > 0 }.sorted { ($0.p ?? 0) < ($1.p ?? 0) }
+                        if !best.isEmpty {
+                            Section { ForEach(best) { CheatRow(list: list, cheat: $0) } } header: { Text("Most useful") } footer: { Text("Where it says Press, the cheat waits until you press those buttons in the game.") }
+                        }
+                        Section("Everything") {
+                            ForEach(groups, id: \.0) { name, cheats in
+                                NavigationLink { CheatFolder(list: list, name: name, cheats: cheats) } label: { LabeledContent(name, value: "\(cheats.count)") }
                             }
                         }
-                    } header: { Text(name) } footer: { if name == "Published codes" { Text("These come from public code lists. They load in the engine, but nobody has checked what each one does, so make a save state first.") } }
+                        Section {} footer: { Text("These come from public code lists. Nobody has checked every one, so make a save state before trying a new one.") }
+                    } else {
+                        let found = groups.flatMap(\.1)
+                        Section { ForEach(found.prefix(200)) { CheatRow(list: list, cheat: $0, showGroup: true) } } footer: { if found.count > 200 { Text("Showing the first 200 of \(found.count). Type more to narrow it down.") } }
+                    }
+                } else {
+                    ForEach(groups, id: \.0) { name, cheats in
+                        Section {
+                            ForEach(cheats) { CheatRow(list: list, cheat: $0) }
+                        } header: { Text(name) } footer: { if name == "Published codes" { Text("These come from public code lists. They load in the engine, but nobody has checked what each one does, so make a save state first.") } }
+                    }
                 }
-                if search.isEmpty { Section { Button { showCode = true } label: { Label("Add your own code", systemImage: "plus") } } }
             } else {
                 HStack(spacing: 12) { ProgressView(); Text("Finding cheats for this game…") }
             }
@@ -76,6 +90,29 @@ struct CheatsList: View {
         .task { await list.findMatch() }
         .sheet(isPresented: $showCode) { OwnCode(list: list) }
         .alert("Cheats", isPresented: Binding(get: { list.error != nil && !showCode }, set: { if !$0 { list.error = nil } })) { Button("OK") {} } message: { Text(list.error ?? "") }
+    }
+}
+
+private struct CheatRow: View {
+    @ObservedObject var list: CheatList
+    let cheat: Cheat
+    var showGroup = false
+    var body: some View {
+        let help = [showGroup ? cheat.c : "", cheat.d].filter { !$0.isEmpty }.joined(separator: " · ")
+        Toggle(isOn: Binding(get: { list.isOn(cheat) }, set: { _ in list.toggle(cheat) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(cheat.n)
+                if !help.isEmpty { Text(help).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+private struct CheatFolder: View {
+    @ObservedObject var list: CheatList
+    let name: String, cheats: [Cheat]
+    var body: some View {
+        List(cheats) { CheatRow(list: list, cheat: $0) }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -138,7 +175,7 @@ private struct OwnCode: View {
                 Section {
                     TextEditor(text: $code).font(.body.monospaced()).frame(minHeight: 130).autocorrectionDisabled().textInputAutocapitalization(.characters).accessibilityLabel("Code")
                 } header: { Text("Code") } footer: {
-                    if let e = list.error { Text(e).foregroundStyle(.red) } else { Text("Paste it as you found it. GameShark, Action Replay, Code Breaker and Game Genie codes are recognised for you.") }
+                    if let e = list.error { Text(e).foregroundStyle(.red) } else { Text("Paste it as you found it. " + (list.rom.isDS ? "DS games use Action Replay codes: pairs of 8 letters and numbers." : "GameShark, Action Replay, Code Breaker and Game Genie codes are recognised for you.")) }
                 }
             }
             .navigationTitle("Your own code").navigationBarTitleDisplayMode(.inline)

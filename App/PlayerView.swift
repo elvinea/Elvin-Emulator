@@ -15,6 +15,7 @@ struct PlayerView: View {
     @AppStorage(Pref.smooth) private var smooth = false
     @AppStorage(Pref.padOpacity) private var opacity = 0.6
     @AppStorage(Pref.fastSpeed) private var speed = 3
+    @AppStorage(Pref.dsScreens) private var dsMode = 0
 
     init(launch: LibraryView.Launch) {
         self.launch = launch
@@ -25,12 +26,13 @@ struct PlayerView: View {
         GeometryReader { g in
             let full = CGSize(width: g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing, height: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom)
             let insets = UIEdgeInsets(top: g.safeAreaInsets.top, left: g.safeAreaInsets.leading, bottom: g.safeAreaInsets.bottom, right: g.safeAreaInsets.trailing)
-            let layout = PadLayout(size: full, insets: insets, isGBA: launch.rom.system == "GBA", pad: !pads.inUse)
+            let layout = launch.rom.isDS ? PadLayout(dsSize: full, insets: insets, mode: dsMode, pad: !pads.inUse) : PadLayout(size: full, insets: insets, isGBA: launch.rom.system == "GBA", pad: !pads.inUse)
             ZStack(alignment: .topLeading) {
                 Color(white: 0.07)
                 if let e = emulator {
-                    ScreenView(emulator: e, smooth: smooth).frame(width: layout.screen.width, height: layout.screen.height).offset(x: layout.screen.minX, y: layout.screen.minY)
-                    PadHost(layout: layout, strength: full.width > full.height ? opacity : 1, fast: $fast, keys: { touch = $0; send() }, menu: { menu = true }, touched: { pads.screenTouched() })
+                    ScreenView(emulator: e, smooth: smooth, frames: layout.screens)
+                    PadHost(layout: layout, strength: full.width > full.height ? opacity : 1, fast: $fast, keys: { touch = $0; send() }, menu: { menu = true }, touched: { pads.screenTouched() },
+                            swap: { dsMode = (dsMode + 1) % 3 }, stylus: { e.touch($0) })
                 }
             }
             .frame(width: full.width, height: full.height)
@@ -64,6 +66,7 @@ struct PlayerView: View {
         pads.onKeys = { pad = $0; send() }
         pads.onMenu = { menu.toggle() }
         pads.onFast = { fast = $0 }
+        pads.isDS = e.isDS
         pads.start()
         UIApplication.shared.isIdleTimerDisabled = true
         e.play()
@@ -105,6 +108,12 @@ struct GameMenu: View {
                         HStack { Label("Cheats", systemImage: "wand.and.stars"); Spacer(); if cheats.onCount > 0 { Text("\(cheats.onCount) on").foregroundStyle(.secondary) } }
                     }
                     Toggle(isOn: $fast) { Label("Fast forward \(speed)×", systemImage: "forward.fill") }
+                }
+                if emulator.isDS {
+                    Section {
+                        Button { emulator.blow(); close() } label: { Label("Blow into the microphone", systemImage: "wind") }
+                        Button { emulator.shutLid(); close() } label: { Label("Close and open the DS", systemImage: "laptopcomputer") }
+                    } footer: { if let r = emulator.measured { Text(r >= 97 ? "Running at full speed." : "Running at \(r)% speed.") } }
                 }
                 Section {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 14) {

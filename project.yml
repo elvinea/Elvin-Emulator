@@ -5,7 +5,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
 targets:
@@ -15,7 +15,7 @@ targets:
     sources:
       - path: Core/units
       - path: Core/bridge
-        excludes: ["*.modulemap", "CheatJS.*"]
+        excludes: ["*.modulemap", "CheatJS.*", "DSCore.*"]
     settings:
       base:
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/mgba/include", "$(SRCROOT)/Core/mgba/src", "$(SRCROOT)/Core/bridge"]
@@ -25,13 +25,29 @@ targets:
         CLANG_ENABLE_MODULES: NO
         USE_HEADERMAP: NO
         GCC_PREPROCESSOR_DEFINITIONS: [MINIMAL_CORE=1, DISABLE_THREADING, M_CORE_GBA, M_CORE_GB, MGBA_STANDALONE, HAVE_STRDUP, HAVE_STRNDUP, HAVE_STRLCPY, HAVE_LOCALTIME_R, HAVE_LOCALE, HAVE_XLOCALE, HAVE_USELOCALE, HAVE_STRTOF_L]
+  CoreDS:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Core/dsunits
+      - path: Core/bridge/DSCore.cpp
+    settings:
+      base:
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/melonds", "$(SRCROOT)/Core/melonds/teakra/include", "$(SRCROOT)/Core/melonds/teakra/src", "$(SRCROOT)/Core/bridge"]
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        GCC_OPTIMIZATION_LEVEL: "3"
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        CLANG_ENABLE_MODULES: NO
+        USE_HEADERMAP: NO
   ElvinEmulator:
     type: application
     platform: iOS
     sources: [App]
     dependencies:
       - target: Core
+      - target: CoreDS
       - sdk: libz.tbd
+      - sdk: libc++.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.elvinea.emulator

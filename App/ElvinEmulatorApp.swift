@@ -14,7 +14,7 @@ struct ElvinEmulatorApp: App {
 /// Settings shared between screens. Plain UserDefaults keys so @AppStorage can use them.
 enum Pref {
     static let sound = "soundOn", silent = "soundInSilentMode", haptics = "haptics"
-    static let padOpacity = "padOpacity", smooth = "smoothPicture", fastSpeed = "fastSpeed"
+    static let padOpacity = "padOpacity", smooth = "smoothPicture", fastSpeed = "fastSpeed", dsScreens = "dsScreens"
     static func bool(_ k: String, _ d: Bool) -> Bool { UserDefaults.standard.object(forKey: k) as? Bool ?? d }
     static func double(_ k: String, _ d: Double) -> Double { UserDefaults.standard.object(forKey: k) as? Double ?? d }
     static func int(_ k: String, _ d: Int) -> Int { UserDefaults.standard.object(forKey: k) as? Int ?? d }
@@ -31,6 +31,10 @@ enum Demo {
             var r = rom
             r.replaceSubrange(0xAC..<0xB0, with: Array(code.utf8))
             try? r.write(to: Folders.games.appendingPathComponent(name + ".gba"))
+        }
+        if let u = Bundle.main.url(forResource: "testrom", withExtension: "nds"), var r = try? Data(contentsOf: u) {
+            r.replaceSubrange(0x0C..<0x10, with: Array("CPUE".utf8))
+            try? r.write(to: Folders.games.appendingPathComponent("Sinnoh Demo.nds"))
         }
     }
 }

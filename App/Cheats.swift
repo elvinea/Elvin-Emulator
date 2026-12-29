@@ -1,7 +1,8 @@
+import EmuCore
 import Foundation
 import JavaScriptCore
 
-struct Cheat: Codable, Identifiable, Hashable { let n: String, c: String, d: String, l: [String], t: String; var id: String { c + n } }
+struct Cheat: Codable, Identifiable, Hashable { let n: String, c: String, d: String, l: [String], t: String; var p: Int?; var id: String { c + n } }
 /// One entry in the game's mGBA .cheats file.
 struct CheatSet: Codable, Identifiable, Hashable { var n: String, on: Bool, t: String, l: [String]; var id: String { n } }
 struct NamedID: Decodable, Hashable, Identifiable {
@@ -41,7 +42,22 @@ final class CheatEngine {
         var info = rom.info
         let at: [Int] = decode(call("probes", [CheatEngine.text(info)])) ?? []
         info["probe"] = at.map(rom.half(at:))
+        if rom.isDS { info.merge(dsCheats(rom)) { $1 } }
         return decode(call("match", [CheatEngine.text(info)]))
+    }
+    /// Finds this game's chunk in cheats-ds.bin and unpacks just that.
+    private func dsCheats(_ rom: Rom) -> [String: Any] {
+        guard let u = Bundle.main.url(forResource: "cheats-ds", withExtension: "bin"), let f = try? Data(contentsOf: u, options: .mappedIfSafe), f.count > 8 else { return [:] }
+        func u32(_ o: Int) -> Int { (0..<4).reduce(0) { $0 | Int(f[o + $1]) << (8 * $1) } }
+        func unpack(_ at: Int, _ n: Int, _ size: Int) -> String? {
+            guard at >= 0, n > 0, at + n <= f.count, let p = f.subdata(in: at..<(at + n)).withUnsafeBytes({ emu_inflate($0.baseAddress!, n, size) }) else { return nil }
+            defer { emu_free(p) }
+            return String(decoding: Data(bytes: p, count: size), as: UTF8.self)
+        }
+        struct Pick: Decodable { let at: [Int]; let title: String; let exact: Bool }
+        guard let index = unpack(8, u32(0), u32(4)), let k: Pick = decode(call("dsPick", [index, rom.info["code"] ?? "", rom.info["rev"] ?? "0"])), k.at.count == 3,
+              let text = unpack(8 + u32(0) + k.at[0], k.at[1], k.at[2]) else { return [:] }
+        return ["ds": text, "dsTitle": k.title, "dsExact": k.exact]
     }
     func parse(_ text: String, _ sys: String) -> [CheatSet]? { decode(call("parse", [text, sys])) }
     func write(_ sets: [CheatSet]) -> String { sets.isEmpty ? "" : call("write", [CheatEngine.text(sets)]) }
@@ -59,7 +75,8 @@ final class CheatEngine {
 @MainActor
 final class CheatList: ObservableObject {
     @Published private(set) var sets: [CheatSet] = []
-    @Published private(set) var match: CheatMatch?
+    @Published private(set) var match: CheatMatch? { didSet { known = Set(match?.cheats.map(\.n) ?? []) } }
+    private(set) var known = Set<String>()
     @Published var error: String?
     let game: Game, rom: Rom
     var changed: ((String) -> Void)?

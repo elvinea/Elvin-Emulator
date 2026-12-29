@@ -6,6 +6,7 @@ import SwiftUI
 final class Emulator {
     let game: Game
     let isGBA: Bool
+    let isDS: Bool
     /// Called on the main thread with each new picture.
     var onFrame: ((CGImage) -> Void)?
 
@@ -18,14 +19,15 @@ final class Emulator {
     private var finished = false
     private var speed = 1
     private var drawing = false
+    private var rate: Int?
     private let audio = AVAudioEngine()
     private var watchers: [NSObjectProtocol] = []
 
     init?(game: Game, rom: Rom, cheats: String) {
-        let c: OpaquePointer? = rom.data.withUnsafeBytes { emu_open($0.baseAddress!, rom.data.count, game.saveURL.path, 48000) }
+        let c: OpaquePointer? = rom.isDS ? emu_open_file(game.url.path, game.saveURL.path, 48000) : rom.data.withUnsafeBytes { emu_open($0.baseAddress!, rom.data.count, game.saveURL.path, 48000) }
         guard let c else { return nil }
         self.game = game; core = c
-        isGBA = emu_is_gba(c); fps = emu_fps(c)
+        isGBA = emu_is_gba(c); isDS = emu_is_ds(c); fps = emu_fps(c)
         _ = emu_set_cheats(c, cheats)
         setUpAudio()
         let t = Thread { [weak self] in Emulator.loop { self } }
@@ -56,10 +58,17 @@ final class Emulator {
         gate.lock(); paused = true; gate.unlock()
         audio.pause()
         emu_set_keys(core, 0)
-        lock.lock(); lock.unlock()   // the current frame has finished once this returns
+        emu_touch(core, false, 0, 0)
+        lock.lock(); emu_flush(core); lock.unlock()   // waits for the current frame, and writes out any DS save
     }
 
     func setKeys(_ k: UInt32) { emu_set_keys(core, k) }
+    /// Stylus on the DS's bottom screen, 0-1 each way. nil lifts it.
+    func touch(_ p: CGPoint?) { emu_touch(core, p != nil, Int32((p?.x ?? 0) * 256), Int32((p?.y ?? 0) * 192)) }
+    func blow() { emu_blow(core, 120) }
+    func shutLid() { emu_shut_lid(core, 90) }
+    /// How fast the game has been running, as a percentage of a real console.
+    var measured: Int? { gate.lock(); defer { gate.unlock() }; return rate }
     func setSpeed(_ s: Int) { gate.lock(); speed = max(1, s); gate.unlock() }
     func reset() { lock.lock(); emu_reset(core); lock.unlock() }
     func setCheats(_ text: String) { lock.lock(); _ = emu_set_cheats(core, text); lock.unlock() }
@@ -68,7 +77,8 @@ final class Emulator {
         lock.lock()
         var n = 0
         let p = emu_save_state(core, &n)
-        let picture = snapshot()
+        let whole = snapshot()
+        let picture = isDS ? whole?.cropping(to: CGRect(x: 0, y: 0, width: 256, height: 192)) : whole
         lock.unlock()
         guard let p else { throw CocoaError(.fileWriteUnknown) }
         defer { emu_free(p) }
@@ -84,13 +94,13 @@ final class Emulator {
     // MARK: the loop
 
     private static func loop(_ me: () -> Emulator?) {
-        var next = CACurrentMediaTime()
+        var next = CACurrentMediaTime(), mark = next, count = 0
         while true {
             guard let e = me() else { return }
             e.gate.lock()
             if e.paused && !e.stopped {
                 e.gate.wait(until: Date(timeIntervalSinceNow: 0.25))
-                next = CACurrentMediaTime()
+                next = CACurrentMediaTime(); mark = next; count = 0
                 e.gate.unlock()
                 continue
             }
@@ -103,6 +113,12 @@ final class Emulator {
             e.show()
             e.lock.unlock()
 
+            count += 1
+            if count == 120 {
+                let now = CACurrentMediaTime(), r = Int((120 / (now - mark) / e.fps * 100).rounded())
+                e.gate.lock(); e.rate = min(r, 100); e.gate.unlock()
+                mark = now; count = 0
+            }
             next += 1 / e.fps
             let wait = next - CACurrentMediaTime()
             if wait > 0 { Thread.sleep(forTimeInterval: wait) } else if wait < -0.1 { next = CACurrentMediaTime() }
@@ -166,27 +182,40 @@ final class Emulator {
     }
 }
 
-/// Shows the picture with hard or soft pixels.
+/// Shows the picture with hard or soft pixels. DS games are one tall picture, cut into two screens.
 struct ScreenView: UIViewRepresentable {
     let emulator: Emulator
     let smooth: Bool
+    let frames: [CGRect]
     final class Screen: UIView {
+        var parts: [CALayer] = []
         func show(_ i: CGImage) {
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            layer.contents = i
+            parts.forEach { $0.contents = i }
             CATransaction.commit()
         }
     }
     func makeUIView(context: Context) -> Screen {
         let v = Screen()
-        v.backgroundColor = .black
+        v.backgroundColor = .clear
         v.isUserInteractionEnabled = false
-        v.layer.contentsGravity = .resize
+        for n in frames.indices {
+            let l = CALayer()
+            l.backgroundColor = UIColor.black.cgColor
+            l.contentsGravity = .resize
+            if frames.count == 2 { l.contentsRect = CGRect(x: 0, y: Double(n) / 2, width: 1, height: 0.5) }
+            v.layer.addSublayer(l)
+            v.parts.append(l)
+        }
         v.isAccessibilityElement = true
         v.accessibilityLabel = "Game screen"
         v.accessibilityIdentifier = "screen"
         emulator.onFrame = { [weak v] in v?.show($0) }
         return v
     }
-    func updateUIView(_ v: Screen, context: Context) { v.layer.magnificationFilter = smooth ? .linear : .nearest }
+    func updateUIView(_ v: Screen, context: Context) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (l, f) in zip(v.parts, frames) { l.frame = f; l.magnificationFilter = smooth ? .linear : .nearest }
+        CATransaction.commit()
+    }
 }

@@ -56,6 +56,37 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(a, 1, accuracy: 0.01); XCTAssertEqual(r, 0.843, accuracy: 0.02)
     }
 
+    func testDSPadFitsEveryScreen() {
+        let phones: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [(320, 568, 20, 0), (375, 667, 20, 0), (375, 812, 50, 34), (390, 844, 47, 34), (393, 852, 59, 34), (402, 874, 62, 34), (420, 912, 68, 34), (430, 932, 59, 34), (440, 956, 62, 34), (744, 1133, 24, 20), (1024, 1366, 24, 20)]
+        for (w, h, top, bottom) in phones {
+            for wide in [false, true] {
+                for mode in 0...2 {
+                    let size = wide ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+                    let side = top > 40 ? top : 0
+                    let insets = wide ? UIEdgeInsets(top: 0, left: side, bottom: bottom > 0 ? 21 : 0, right: side) : UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+                    let l = PadLayout(dsSize: size, insets: insets, mode: mode)
+                    let what = "DS \(size) mode=\(mode)", all = CGRect(origin: .zero, size: size).insetBy(dx: -0.01, dy: -0.01)
+                    let ks = Array(l.keys)
+                    XCTAssertEqual(ks.count, 12, what)
+                    for (i, a) in ks.enumerated() {
+                        XCTAssertTrue(all.contains(a.value), "\(a.key) \(a.value) off screen \(what)")
+                        for b in ks[(i + 1)...] {
+                            if [a.key, b.key].allSatisfy({ [.a, .b, .x, .y].contains($0) }) { XCTAssertGreaterThan(hypot(a.value.midX - b.value.midX, a.value.midY - b.value.midY), a.value.width, what) }
+                            else { XCTAssertFalse(a.value.intersects(b.value), "\(a.key) \(a.value) over \(b.key) \(b.value) \(what)") }
+                        }
+                        if !wide { for s in l.screens { XCTAssertFalse(a.value.intersects(s), "\(a.key) \(a.value) over a screen \(s) \(what)") } }
+                    }
+                    XCTAssertEqual(l.screens.count, 2)
+                    for s in l.screens { XCTAssertTrue(all.contains(s), "\(s) \(what)"); XCTAssertEqual(s.width / s.height, 4.0 / 3, accuracy: 0.01, what); XCTAssertGreaterThan(s.width, wide ? 150 : 110, what) }
+                    XCTAssertFalse(l.screens[0].insetBy(dx: 0.01, dy: 0.01).intersects(l.screens[1].insetBy(dx: 0.01, dy: 0.01)), what)
+                    if mode == 1 { XCTAssertGreaterThanOrEqual(l.lower!.width, l.screen.width, what) }
+                    let mid = l.stylus(CGPoint(x: l.lower!.midX, y: l.lower!.midY))!, out = l.stylus(CGPoint(x: -500, y: 5000))!
+                    XCTAssertEqual(mid.x, 0.5, accuracy: 0.01); XCTAssertEqual(mid.y, 0.5, accuracy: 0.01); XCTAssertEqual(out.x, 0); XCTAssertLessThan(out.y, 1)
+                }
+            }
+        }
+    }
+
     func testDirections() {
         let r = CGRect(x: 0, y: 0, width: 100, height: 100)
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 90, y: 50), in: r), EMU_RIGHT)
@@ -64,6 +95,59 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 50, y: 95), in: r), EMU_DOWN)
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 15, y: 15), in: r), EMU_LEFT | EMU_UP)
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 51, y: 51), in: r), 0)
+    }
+
+    private func putDS(_ name: String, code: String = "TEST") -> Game {
+        Folders.make()
+        var d = try! Data(contentsOf: Bundle.main.url(forResource: "testrom", withExtension: "nds")!)
+        d.replaceSubrange(0x0C..<0x10, with: Array(code.utf8))
+        let g = Game(file: name)
+        try! d.write(to: g.url)
+        for u in [g.stateFolder, g.cheatURL, g.saveURL] { try? FileManager.default.removeItem(at: u) }
+        return g
+    }
+
+    func testDSPlaysTouchesSavesAndLoads() throws {
+        let g = putDS("DS Engine Test.nds"), rom = try Rom.load(g)
+        XCTAssertTrue(rom.isDS); XCTAssertTrue(rom.data.isEmpty); XCTAssertEqual(rom.info["code"] as? String, "TEST")
+        let e = try XCTUnwrap(Emulator(game: g, rom: rom, cheats: ""))
+        var frames = 0, last: CGImage?
+        e.onFrame = { frames += 1; last = $0 }
+        func colour(_ y: Int) -> (UInt8, UInt8, UInt8) {
+            let i = last!, d = i.dataProvider!.data! as Data, o = y * i.bytesPerRow + 9 * 4
+            return (d[o], d[o + 1], d[o + 2])
+        }
+        e.play(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 3))
+        print("FRAMES DS in 3s:", frames, "speed", e.measured ?? -1)
+        XCTAssertEqual(last?.width, 256); XCTAssertEqual(last?.height, 384); XCTAssertGreaterThan(frames, 60)
+        XCTAssertGreaterThan(colour(300).2, 200); XCTAssertLessThan(colour(300).1, 50)
+        e.touch(CGPoint(x: 0.5, y: 0.5)); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6)); XCTAssertGreaterThan(colour(300).1, 200, "touch turns it green")
+        e.touch(nil); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6)); XCTAssertLessThan(colour(300).1, 50)
+        e.setKeys(EMU_A); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4)); e.pause()
+        XCTAssertGreaterThan(try Data(contentsOf: g.saveURL).count, 100)
+        let slot = StateSlot(game: g, name: "1")
+        try e.save(to: slot); XCTAssertTrue(e.load(from: slot)); XCTAssertEqual(slot.image?.cgImage?.height, 192)
+        e.setSpeed(2); e.play(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3)); e.reset(); e.close()
+    }
+
+    @MainActor func testDSCheats() async throws {
+        let g = putDS("DS Cheat Test.nds", code: "CPUE")
+        let list = CheatList(game: g, rom: try Rom.load(g))
+        await list.findMatch()
+        let m = try XCTUnwrap(list.match)
+        XCTAssertGreaterThan(m.cheats.count, 1500); XCTAssertTrue(m.note.isEmpty)
+        let walk = try XCTUnwrap(m.cheats.first { $0.n == "Walk Through Walls" }); XCTAssertEqual(walk.d, "Press R+B or L+B")
+        list.toggle(walk)
+        XCTAssertTrue(list.take(CheatEngine.shared.addOwn(list.sets, name: "Mine", code: "02000000 00000001", sys: "NDS")))
+        XCTAssertFalse(list.take(CheatEngine.shared.addOwn(list.sets, name: "Bad", code: "02000000", sys: "NDS")))
+        XCTAssertEqual(CheatList(game: g, rom: list.rom).sets.map(\.n).sorted(), ["Mine", "Walk Through Walls"])
+    }
+
+    func testReleases() throws {
+        let j = #"[{"assets":[{"id":7,"name":"Pokemon.Platinum.zip","size":9,"digest":"sha256:ab","updated_at":"2026-01-01T00:00:00Z","state":"uploaded"},{"id":8,"name":"notes.txt","size":1,"digest":null}]},{"assets":[{"id":9,"name":"pokemon.platinum.ZIP","size":9}]},{"assets":[]}]"#
+        let f = try GameRepo.parseReleases(Data(j.utf8))
+        XCTAssertEqual(f.map(\.asset), [7]); XCTAssertEqual(f[0].sha256, "ab")
+        XCTAssertEqual(Game(file: "Pokemon.Platinum.zip").title, "Pokemon Platinum"); XCTAssertEqual(Game(file: "Mario v1.2.nds").title, "Mario v1.2"); XCTAssertEqual(Game(file: "Black.2.nds").title, "Black 2")
     }
 
     func testRepoLinks() {
@@ -102,6 +186,8 @@ final class UnitTests: XCTestCase {
             switch r.url!.path {
             case "/repos/me/games": return (200, Data(#"{"private":true,"default_branch":"main"}"#.utf8))
             case "/repos/me/games/git/trees/main": return (200, Data(#"{"tree":[{"path":"a b.gba","type":"blob","sha":"\#(sha)","size":5}]}"#.utf8))
+            case "/repos/me/games/releases": return (200, Data(#"[{"assets":[{"id":5,"name":"Big.nds","size":5,"digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"},{"id":6,"name":"Bad.nds","size":5,"digest":"sha256:00"}]}]"#.utf8))
+            case "/repos/me/games/releases/assets/5", "/repos/me/games/releases/assets/6": return r.value(forHTTPHeaderField: "Accept") == "application/octet-stream" ? (200, game) : (500, Data())
             case "/repos/me/games/git/blobs/\(sha)": return (200, game)
             case "/repos/me/games/git/blobs/bad": return (200, game)
             case "/repos/me/empty": return (200, Data(#"{"private":true,"default_branch":"main"}"#.utf8))
@@ -112,10 +198,11 @@ final class UnitTests: XCTestCase {
         let s = URLSession(configuration: cfg)
         let repo = GameRepo(owner: "me", name: "games", token: "good", session: s)
         let l = try await repo.list()
-        XCTAssertFalse(l.isPublic); XCTAssertEqual(l.files.map(\.name), ["a b.gba"])
-        let d = try await repo.download(l.files[0]); XCTAssertEqual(d, game)
+        XCTAssertFalse(l.isPublic); XCTAssertEqual(l.files.map(\.name), ["a b.gba", "Bad.nds", "Big.nds"])
+        for i in [0, 2] { let u = try await repo.download(l.files[i]); XCTAssertEqual(try Data(contentsOf: u), game); try? FileManager.default.removeItem(at: u) }
         func fails(_ e: RepoError, _ f: () async throws -> Void) async { do { try await f(); XCTFail("expected \(e)") } catch { XCTAssertEqual(error as? RepoError, e) } }
         await fails(.damaged("x.gba")) { _ = try await repo.download(RepoFile(path: "x.gba", size: 5, sha: "bad")) }
+        await fails(.damaged("Bad.nds")) { _ = try await repo.download(l.files[1]) }
         await fails(.badToken) { _ = try await GameRepo(owner: "me", name: "games", token: "old", session: s).list() }
         await fails(.notFound(false)) { _ = try await GameRepo(owner: "me", name: "games", token: "", session: s).list() }
         await fails(.notFound(true)) { _ = try await GameRepo(owner: "me", name: "nope", token: "good", session: s).list() }

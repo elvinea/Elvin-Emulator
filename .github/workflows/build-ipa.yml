@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix: {mac: [macos-15, macos-26, macos-15-intel]}
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +34,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: "ElvinEmulator-unsigned-ipa-${{ matrix.mac }}", path: ElvinEmulator.ipa, if-no-files-found: error}
       - run: ./Tests/engine/run.sh | tail -1
+      - run: ./Tests/ds/run.sh | grep -E "SPEED|FAIL|passed"
       - run: node Tests/cheats/match.js | tail -1
       - name: Test on a simulated iPhone
         run: |
