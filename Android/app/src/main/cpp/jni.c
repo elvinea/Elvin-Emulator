@@ -58,6 +58,14 @@ F(jint, identify)(JNIEnv* v, jclass c, jbyteArray path) {
 	free(p);
 	return k;
 }
+F(jint, kind)(JNIEnv* v, jclass c, jbyteArray path) {
+	size_t n;
+	uint8_t head[512];
+	char* p = copy(v, path, &n);
+	int k = emu_identify(p, head);
+	free(p);
+	return k == 1 && head[0x143] & 0x80 ? 4 : k;
+}
 F(jboolean, isDs)(JNIEnv* v, jclass c, jlong h) { return emu_is_ds(E(h)); }
 F(void, touch)(JNIEnv* v, jclass c, jlong h, jboolean down, jint x, jint y) { emu_touch(E(h), down, x, y); }
 F(void, blow)(JNIEnv* v, jclass c, jlong h, jint n) { emu_blow(E(h), n); }
@@ -122,6 +130,16 @@ F(jbyteArray, unzip)(JNIEnv* v, jclass c, jbyteArray z) {
 // ---- sound ----
 static AAudioStream* stream;
 static _Atomic bool lost;
+static aaudio_data_callback_result_t feedLink(AAudioStream* s, void* e, void* data, int32_t frames) {
+	float l[256], r[256], *o = data;
+	while (frames > 0) {
+		int n = frames < 256 ? frames : 256;
+		emu_link_read_audio(e, l, r, n);
+		for (int i = 0; i < n; ++i) { *o++ = l[i]; *o++ = r[i]; }
+		frames -= n;
+	}
+	return AAUDIO_CALLBACK_RESULT_CONTINUE;
+}
 static aaudio_data_callback_result_t feed(AAudioStream* s, void* e, void* data, int32_t frames) {
 	float l[256], r[256], *o = data;
 	while (frames > 0) {
@@ -139,7 +157,8 @@ F(void, soundStop)(JNIEnv* v, jclass c) {
 	AAudioStream_close(stream);  // no callback runs after this returns
 	stream = NULL;
 }
-F(jboolean, soundStart)(JNIEnv* v, jclass c, jlong h) {
+// `pair` is true when h is two linked games
+F(jboolean, soundStart)(JNIEnv* v, jclass c, jlong h, jboolean pair) {
 	Java_com_elvinea_emulator_Native_soundStop(v, c);
 	lost = false;
 	AAudioStreamBuilder* b;
@@ -148,7 +167,7 @@ F(jboolean, soundStart)(JNIEnv* v, jclass c, jlong h) {
 	AAudioStreamBuilder_setChannelCount(b, 2);
 	AAudioStreamBuilder_setSampleRate(b, 48000);
 	AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
-	AAudioStreamBuilder_setDataCallback(b, feed, E(h));
+	AAudioStreamBuilder_setDataCallback(b, pair ? feedLink : feed, E(h));
 	AAudioStreamBuilder_setErrorCallback(b, broken, NULL);
 	aaudio_result_t r = AAudioStreamBuilder_openStream(b, &stream);
 	AAudioStreamBuilder_delete(b);
@@ -158,6 +177,85 @@ F(jboolean, soundStart)(JNIEnv* v, jclass c, jlong h) {
 	return true;
 }
 F(jboolean, soundLost)(JNIEnv* v, jclass c) { return lost; }
+
+// ---- link cable ----
+#define L(h) ((EmuLink*) (intptr_t) (h))
+#define N(h) ((EmuNet*) (intptr_t) (h))
+F(jlong, linkNew)(JNIEnv* v, jclass c) { return (intptr_t) emu_link_new(48000); }
+F(jboolean, linkLoad)(JNIEnv* v, jclass c, jlong l, jint side, jbyteArray rom, jbyteArray save, jbyteArray state, jlong clock) {
+	size_t r, s, t;
+	char *a = copy(v, rom, &r), *b = copy(v, save, &s), *d = copy(v, state, &t);
+	bool ok = emu_link_load(L(l), side, a, r, b, s, d, t, clock);
+	free(a); free(b); free(d);
+	return ok;
+}
+F(jboolean, linkStart)(JNIEnv* v, jclass c, jlong l) { return emu_link_start(L(l)); }
+F(void, linkFrame)(JNIEnv* v, jclass c, jlong l, jint a, jint b, jboolean sound) { emu_link_frame(L(l), a, b, sound); }
+F(jint, linkSize)(JNIEnv* v, jclass c, jlong l, jint side) { unsigned w, t; emu_link_pixels(L(l), side, &w, &t); return w << 16 | t; }
+// Draws one side's picture, `down` rows from the top of the bitmap
+F(void, linkDraw)(JNIEnv* v, jclass c, jlong l, jint side, jobject bmp, jint down) {
+	AndroidBitmapInfo i;
+	void* out;
+	unsigned w, t;
+	const uint32_t* px = emu_link_pixels(L(l), side, &w, &t);
+	if (down < 0 || AndroidBitmap_getInfo(v, bmp, &i) || i.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || i.width != w || i.height < t + down || AndroidBitmap_lockPixels(v, bmp, &out)) return;
+	for (unsigned y = 0; y < t; ++y) {
+		uint32_t* d = (uint32_t*) ((char*) out + (y + down) * i.stride);
+		for (unsigned x = 0; x < w; ++x) d[x] = px[y * EMU_STRIDE + x] | 0xFF000000u;
+	}
+	AndroidBitmap_unlockPixels(v, bmp);
+}
+F(void, linkListen)(JNIEnv* v, jclass c, jlong l, jint side) { emu_link_listen(L(l), side); }
+F(jdouble, linkFps)(JNIEnv* v, jclass c, jlong l) { return emu_link_fps(L(l)); }
+F(jint, linkSaves)(JNIEnv* v, jclass c, jlong l) { return emu_link_saves(L(l)); }
+F(jboolean, linkSaving)(JNIEnv* v, jclass c, jlong l) { return emu_link_saving(L(l)); }
+static jbyteArray give(JNIEnv* v, void* p, size_t n) { jbyteArray a = p && n ? bytes(v, p, n) : NULL; emu_free(p); return a; }
+F(jbyteArray, linkSave)(JNIEnv* v, jclass c, jlong l, jint side) { size_t n; void* p = emu_link_save(L(l), side, &n); return give(v, p, n); }
+F(jbyteArray, linkState)(JNIEnv* v, jclass c, jlong l, jint side) { size_t n; void* p = emu_link_state(L(l), side, &n); return give(v, p, n); }
+F(void, linkClose)(JNIEnv* v, jclass c, jlong l) { emu_link_close(L(l)); }
+
+F(jlong, netNew)(JNIEnv* v, jclass c, jboolean host, jbyteArray name, jint sys, jbyteArray sha, jbyteArray title) {
+	size_t n;
+	char *a = copy(v, name, &n), *b = copy(v, sha, &n), *d = copy(v, title, &n);
+	EmuNet* e = emu_net_new(host, a, sys, b, d);
+	free(a); free(b); free(d);
+	return (intptr_t) e;
+}
+F(void, netFeed)(JNIEnv* v, jclass c, jlong n, jbyteArray d, jint size) {
+	jbyte* p = malloc(size + 1);
+	(*v)->GetByteArrayRegion(v, d, 0, size, p);
+	emu_net_feed(N(n), p, size);
+	free(p);
+}
+F(jint, netTake)(JNIEnv* v, jclass c, jlong n, jbyteArray out, jint ms) {
+	uint8_t b[4096];
+	jsize max = (*v)->GetArrayLength(v, out);
+	int k = emu_net_take(N(n), b, max < 4096 ? max : 4096, ms);
+	if (k > 0) (*v)->SetByteArrayRegion(v, out, 0, k, (jbyte*) b);
+	return k;
+}
+F(void, netDrop)(JNIEnv* v, jclass c, jlong n) { emu_net_drop(N(n)); }
+F(jint, netStatus)(JNIEnv* v, jclass c, jlong n) { return emu_net_status(N(n)); }
+F(jint, netReason)(JNIEnv* v, jclass c, jlong n) { return emu_net_reason(N(n)); }
+F(jint, netPing)(JNIEnv* v, jclass c, jlong n) { return emu_net_ping(N(n)); }
+F(jbyteArray, netPeer)(JNIEnv* v, jclass c, jlong n, jint what) { char s[130]; emu_net_peer(N(n), what, s, sizeof s); return bytes(v, s, strlen(s)); }
+F(void, netStart)(JNIEnv* v, jclass c, jlong n, jbyteArray rom, jbyteArray save, jbyteArray state, jbyteArray theirs) {
+	size_t r, s, t, o;
+	char *a = copy(v, rom, &r), *b = copy(v, save, &s), *d = copy(v, state, &t), *e = copy(v, theirs, &o);
+	emu_net_start(N(n), a, r, b, s, d, t, e, o, 48000);
+	free(a); free(b); free(d); free(e);
+}
+F(void, netStartDs)(JNIEnv* v, jclass c, jlong n, jlong h) { emu_net_start_ds(N(n), E(h)); }
+F(void, netLeave)(JNIEnv* v, jclass c, jlong n, jint why) { emu_net_leave(N(n), why); }
+F(jint, netFrame)(JNIEnv* v, jclass c, jlong n, jint keys, jboolean sound) { return emu_net_frame(N(n), keys, sound); }
+F(void, netIdle)(JNIEnv* v, jclass c, jlong n, jboolean paused) { emu_net_idle(N(n), paused); }
+F(jlong, netLink)(JNIEnv* v, jclass c, jlong n) { return (intptr_t) emu_net_link(N(n)); }
+F(jint, netSide)(JNIEnv* v, jclass c, jlong n) { return emu_net_side(N(n)); }
+F(jbyteArray, netSave)(JNIEnv* v, jclass c, jlong n) { size_t k; void* p = emu_net_save(N(n), &k); return give(v, p, k); }
+F(void, netFinish)(JNIEnv* v, jclass c, jlong n) { emu_net_finish(N(n)); }
+F(void, netClose)(JNIEnv* v, jclass c, jlong n) { emu_net_close(N(n)); }
+F(void, dsIdentity)(JNIEnv* v, jclass c, jint id) { emu_ds_identity(id); }
+F(void, dsUnlink)(JNIEnv* v, jclass c, jlong h) { emu_ds_link(E(h), NULL, NULL); }
 
 // ---- cheat library ----
 F(jboolean, jsStart)(JNIEnv* v, jclass c, jbyteArray lib, jbyteArray app, jbyteArray data) {

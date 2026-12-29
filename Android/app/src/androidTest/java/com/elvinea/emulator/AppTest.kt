@@ -172,6 +172,44 @@ class AppTest {
         assertTrue(Folders.games.list()!!.none { it.startsWith(".link") }); a.path.delete(); b.path.delete(); srv.close()
     }
 
+    @Test fun savesBackUpAndRestore() {
+        val g = put("Vault é Test.gba"); File(Vault.folder, g.base).deleteRecursively()
+        val old = ByteArray(32768) { 7 }; val new = ByteArray(32768) { (it / 3).toByte() }
+        assertThrows(Problem::class.java) { Vault.zip(g) }
+        g.save.writeBytes(old); val st = File(Folders.states, g.base).apply { mkdirs() }; File(st, "auto.state").writeText("state"); File(st, "1.state").writeText("one")
+        val zip = Vault.zip(g)
+        // Restoring keeps the old save, and forgets the old place in the game so it can't bring the old save back
+        Vault.restore(new, g); assertArrayEquals(new, g.save.readBytes()); assertFalse(g.auto.exists); assertEquals(1, Vault.kept(g).size)
+        Vault.goBack(g, Vault.kept(g)[0]); assertArrayEquals(old, g.save.readBytes()); assertTrue(g.auto.exists)
+        Vault.restore(new, g); Vault.restore(zip, g); assertArrayEquals(old, g.save.readBytes())
+        g.save.writeBytes(new); assertEquals(1, Vault.restoreAll(zip)); assertArrayEquals(old, g.save.readBytes()); assertEquals("one", File(st, "1.state").readText())
+        for (bad in listOf(rom(), "<!DOCTYPE html>".toByteArray() + ByteArray(900), ByteArray(10))) assertThrows(Problem::class.java) { Vault.restore(bad, g) }
+        assertThrows(Problem::class.java) { Vault.restoreAll(zip.copyOf(60)) }
+        assertArrayEquals(old, Vault.plain(old + ByteArray(106) + "|-DESMUME SAVE-|".toByteArray())); assertArrayEquals(old, g.save.readBytes()); g.path.delete()
+    }
+    private fun putLink(n: String) = Game(n).also { g -> g.path.writeBytes(c.assets.open("linktest.gba").use { it.readBytes() }); g.save.delete(); File(Folders.states, g.base).deleteRecursively() }
+    @Test fun twoGamesOnThisPhone() {
+        val a = putLink("Link A.gba"); val b = putLink("Link B.gba"); val e = Emulator.open(a, Rom.load(a), b, Rom.load(b), true)!!
+        var last: Bitmap? = null; e.onFrame = { last = it }; e.play(); SystemClock.sleep(1500); e.chosen = 1; e.keys(1); SystemClock.sleep(1500); e.close()
+        assertEquals(240, last!!.width); assertEquals(320, last!!.height)
+        assertNotEquals(0xFF.toByte(), b.save.readBytes()[0]); assertEquals(0xFF.toByte(), a.save.readBytes()[0]); assertTrue(a.auto.exists && b.auto.exists); a.path.delete(); b.path.delete()
+    }
+    /** Two whole sessions over a real network connection, on one phone. */
+    @Test fun twoPhones() {
+        val a = putLink("Phone A.gba"); val b = putLink("Phone B.gba"); Prefs.of(c).edit().putString("linkName", "James").apply()
+        lateinit var host: LinkSession; lateinit var guest: LinkSession; val scope = kotlinx.coroutines.MainScope(); val ready = java.util.concurrent.CountDownLatch(2)
+        fun until(s: Int, f: () -> Boolean): Boolean { val t = SystemClock.uptimeMillis(); while (SystemClock.uptimeMillis() - t < s * 1000) { var ok = false; ins.runOnMainSync { ok = f() }; if (ok) return true; SystemClock.sleep(30) }; return false }
+        ins.runOnMainSync { host = LinkSession(c, a, Rom.load(a), scope); guest = LinkSession(c, b, Rom.load(b), scope); host.onReady = { ready.countDown() }; guest.onReady = { ready.countDown() }; host.startHosting(false); guest.startLooking(false); guest.join("127.0.0.1") }
+        assertTrue("${host.phase} ${guest.phase} ${(guest.phase as? LinkSession.Phase.Ended)?.why}", until(10) { host.phase is LinkSession.Phase.Asked }); (host.phase as LinkSession.Phase.Asked).let { assertEquals("James", it.name); assertEquals("Phone B", it.title) }
+        ins.runOnMainSync { host.accept() }; assertTrue(ready.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        val x = Emulator.open(c, a, Rom.load(a), host.box!!, false)!!; val y = Emulator.open(c, b, Rom.load(b), guest.box!!, false)!!
+        var nx = 0; var ny = 0; var why = -1; x.onFrame = { nx++ }; y.onFrame = { ny++ }; y.onLinkEnd = { why = it }
+        x.play(); y.play(); SystemClock.sleep(1000); x.keys(1); SystemClock.sleep(500); x.keys(0); SystemClock.sleep(3000); println("FRAMES linked: $nx $ny")
+        assertTrue("$nx $ny", nx > 60 && ny > 60); assertNotEquals("saved while playing", 0xFF.toByte(), a.save.readBytes().firstOrNull() ?: 0xFF.toByte())
+        x.close(); ins.runOnMainSync { host.finish(null) }; assertTrue(until(5) { why >= 0 }); assertEquals(NetReason.LEFT, why); y.close(); ins.runOnMainSync { guest.finish(null) }
+        assertEquals(0xFF.toByte(), b.save.readBytes()[0]); assertTrue(a.auto.exists && b.auto.exists); SystemClock.sleep(1000); a.path.delete(); b.path.delete()
+    }
+
     // ---- the screens ----
     private fun shot(n: String) {
         ui.waitForIdle(); SystemClock.sleep(900)
@@ -190,13 +228,15 @@ class AppTest {
         ins.sendPointerSync(MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0))
         return seen
     }
+    private fun tapDesc(t: String) { await(hasContentDescription(t)); ui.onNodeWithContentDescription(t).performClick() }
+    private fun leave(s: ActivityScenario<MainActivity>) { touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }; tap("Back to games"); await(hasContentDescription("Play")) }
     @Test fun walkthrough() {
         val s = ActivityScenario.launch<MainActivity>(Intent(c, MainActivity::class.java).putExtra("demo", true))
-        await(hasContentDescription("More for Kanto Demo")); shot("01-games")
-        ui.onAllNodesWithText("Kanto Demo")[0].performClick()
-        await(hasTestTag("pad")); SystemClock.sleep(1500); shot("02-play")
+        await(hasContentDescription("Kanto Demo")); shot("01-games")
+        tapDesc("Kanto Demo"); await(hasContentDescription("Play")); shot("02-game-new"); tapDesc("Play")
+        await(hasTestTag("pad")); SystemClock.sleep(1500); shot("03-play")
         assertEquals(Key.A.mask, touch(s, Key.A)); assertEquals(Key.START.mask, touch(s, Key.START)); assertEquals(Key.L.mask, touch(s, Key.L))
-        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2000); shot("03-play-sideways")
+        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2000); shot("04-play-sideways")
         assertEquals(Key.B.mask, touch(s, Key.B))
         s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }; SystemClock.sleep(2000)
         // Using a controller hides the buttons, and touching the screen brings them back
@@ -204,35 +244,41 @@ class AppTest {
         var shown = true; s.onActivity { shown = pad(it).showPad }; assertFalse(shown)
         s.onActivity { a -> val t = SystemClock.uptimeMillis(); val v = pad(a); for (k in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) v.dispatchTouchEvent(MotionEvent.obtain(t, t, k, v.width / 2f, v.height / 2f, 0)) }
         ui.waitForIdle(); SystemClock.sleep(300); s.onActivity { shown = pad(it).showPad }; assertTrue(shown)
-        touch(s, Key.FAST); shot("04-fast"); touch(s, Key.FAST)
+        touch(s, Key.FAST); shot("05-fast"); touch(s, Key.FAST)
         touch(s, Key.MENU); await(hasText("Keep playing"))
-        ui.onNodeWithTag("save-1").performClick(); shot("05-menu")
-        tap("Cheats"); await(hasText("Give me any item")); shot("06-cheats")
-        ui.onNode(hasSetTextAction()).performTextInput("walk"); await(hasText("Walk through walls")); tap("Walk through walls"); shot("07-search")
+        ui.onNodeWithTag("save-1").performClick(); shot("06-menu")
+        tap("Cheats"); await(hasText("Give me any item")); shot("07-cheats")
+        ui.onNode(hasSetTextAction()).performTextInput("walk"); await(hasText("Walk through walls")); tap("Walk through walls")
         ui.onNodeWithContentDescription("Clear search").performClick()
-        tap("Give me any item"); await(hasText("Master Ball")); shot("08-items"); tap("Master Ball")
-        await(hasText("PC slot 1: Master Ball x99")); shot("09-added")
+        tap("Give me any item"); await(hasText("Master Ball")); tap("Master Ball")
+        await(hasText("PC slot 1: Master Ball x99")); shot("08-added")
         ui.onNodeWithContentDescription("Back").performClick(); await(hasText("2 on"))
         ui.onNodeWithTag("load-1").performClick()
-        ui.waitUntil(8000) { ui.onAllNodes(hasText("Keep playing")).fetchSemanticsNodes().isEmpty() }; shot("13-after-load"); assertEquals(Key.A.mask, touch(s, Key.A))
-        touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
-        tap("Back to games"); await(hasContentDescription("More for Kanto Demo")); shot("10-games-after")
-        assertTrue(Game("Kanto Demo.gba").auto.exists)
-        ui.onAllNodesWithText("Sinnoh Demo")[0].performClick(); await(hasTestTag("pad")); SystemClock.sleep(3000); shot("20-ds")
-        assertEquals(Key.X.mask, touch(s, Key.X)); touch(s, Key.SWAP); shot("21-ds-big-bottom")
-        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2500); shot("22-ds-sideways-big"); touch(s, Key.SWAP); touch(s, Key.SWAP); shot("23-ds-sideways")
+        ui.waitUntil(8000) { ui.onAllNodes(hasText("Keep playing")).fetchSemanticsNodes().isEmpty() }; assertEquals(Key.A.mask, touch(s, Key.A))
+        leave(s); shot("10-game-played"); assertTrue(Game("Kanto Demo.gba").auto.exists)
+        ui.onNodeWithTag("slot-1").performClick(); await(hasText("Play from here")); shot("11-slot"); tap("Play from here"); await(hasTestTag("pad")); SystemClock.sleep(800); leave(s)
+        tap("Back up"); await(hasText("The game's save (.sav)")); shot("12-back-up"); tap("Cancel"); tap("Restore"); await(hasText("From a link")); shot("13-restore"); tap("Cancel")
+        tap("Link up"); await(hasText("With another phone")); shot("14-link"); tap("Host"); await(hasText("Waiting for someone to join")); shot("15-hosting"); ui.onNodeWithContentDescription("Back").performClick()
+        tap("Join"); await(hasText("Can't see them?")); shot("16-joining"); ui.onNodeWithContentDescription("Back").performClick()
+        await(hasText("Host")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Hyrule Demo")); tap("Hyrule Demo"); await(hasTestTag("pad")); SystemClock.sleep(1500); shot("17-two-games")
+        touch(s, Key.SWAP); s.onActivity { assertEquals(1, pad(it).chosen) }; shot("18-other-game")
+        touch(s, Key.MENU); await(hasText("Unplug and go back")); shot("19-link-menu"); tap("Unplug and go back"); tap("Unplug"); tapDesc("Back to games")
+        await(hasContentDescription("Carry on")); shot("20-games-after"); ui.onNodeWithTag("tab-ds").performClick(); await(hasContentDescription("Sinnoh Demo")); shot("21-ds-games")
+        tapDesc("Sinnoh Demo"); await(hasContentDescription("Play")); shot("22-ds-game"); tapDesc("Play"); await(hasTestTag("pad")); SystemClock.sleep(3000); shot("23-ds")
+        assertEquals(Key.X.mask, touch(s, Key.X)); touch(s, Key.SWAP); shot("24-ds-big-bottom")
+        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2500); touch(s, Key.SWAP); touch(s, Key.SWAP); shot("25-ds-sideways")
         s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }; SystemClock.sleep(2500)
-        touch(s, Key.MENU); await(hasText("Blow into the microphone")); shot("24-ds-menu"); tap("Cheats"); await(hasText("Most useful")); shot("25-ds-cheats")
-        tap("Get codes from the web"); await(hasText("Use a link")); shot("27-web-codes")
-        (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).let { m -> s.onActivity { m.setPrimaryClip(android.content.ClipData.newPlainText("x", "Rare Candy\n94000130 FFFB0000\nD2000000 00000000\n\nMax Money\n02000000 000F423F")) } }
+        touch(s, Key.MENU); await(hasText("Blow into the microphone")); shot("26-ds-menu"); tap("Cheats"); await(hasText("Most useful")); shot("27-ds-cheats")
+        tap("Get codes from the web"); await(hasText("Use a link"))
+        (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).let { m -> s.onActivity { m.setPrimaryClip(android.content.ClipData.newPlainText("x", "Rare Candy\n94000130 FFFB0000\nD2000000 00000000\n\nMax Money\n02101D40 000F423F")) } }
         ui.waitForIdle(); tap("Paste"); await(hasText("2 found")); tap("Rare Candy"); shot("28-web-found"); tap("Add 1"); await(hasText("Added by you")); await(hasText("Rare Candy"))
-        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Keep playing")); repeat(3) { ui.onNode(hasScrollAction()).performTouchInput { swipeUp() } }; tap("Back to games"); await(hasContentDescription("Add games")); shot("26-games-ds")
-        ui.onNodeWithContentDescription("Add games").performClick(); tap("Copy from a repo"); await(hasText("Add repo")); shot("11-repos")
+        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); tap("Keep playing"); SystemClock.sleep(800); leave(s); tapDesc("Back to games")
+        tapDesc("Add games"); tap("Copy from a repo"); await(hasText("Add repo")); shot("29-repos")
         ui.onNodeWithContentDescription("Back").performClick()
-        await(hasContentDescription("Add games")); ui.onNodeWithContentDescription("Add games").performClick(); tap("Download from a link"); await(hasText("Link to the game file"))
-        ui.onNode(hasSetTextAction()).performTextInput("ftp://x"); tap("Download"); await(hasText("look like a link", substring = true)); shot("29-game-link")
+        tapDesc("Add games"); tap("Download from a link"); await(hasText("Link to the game file"))
+        ui.onNode(hasSetTextAction()).performTextInput("ftp://x"); tap("Download"); await(hasText("look like a link", substring = true)); shot("30-game-link")
         ui.onNodeWithContentDescription("Back").performClick()
-        await(hasContentDescription("Settings")); ui.onNodeWithContentDescription("Settings").performClick(); shot("12-settings")
+        tapDesc("Settings"); await(hasText("Back up every save")); shot("31-settings")
         s.close()
     }
 }

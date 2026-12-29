@@ -1,14 +1,14 @@
-# Elvin Emulator
+# Game Shelf
 
 A Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS emulator for iPhone and Android phones. It copies games from any GitHub repo you add in the app and has the cheats built in. The engines are [mGBA](https://github.com/mgba-emu/mgba) 0.10.5 and [melonDS](https://github.com/melonDS-emu/melonDS) 1.1.
 
 **No games live in this repo.** Keep them in a separate private repo, and only use games you own.
 
 ## Install on Android
-Open [ElvinEmulator.apk](https://github.com/elvinea/Elvin-Emulator/releases/download/android/ElvinEmulator.apk) on the phone and allow the install when asked. New builds install over the old one and keep your games and saves. Uninstalling deletes them.
+Open [GameShelf.apk](https://github.com/elvinea/Elvin-Emulator/releases/download/android/GameShelf.apk) on the phone and allow the install when asked. New builds install over the old one and keep your games and saves. Uninstalling deletes them.
 
 ## Install on iPhone
-1. Download [ElvinEmulator.ipa](https://github.com/elvinea/Elvin-Emulator/releases/download/iphone/ElvinEmulator.ipa) on your PC.
+1. Download [GameShelf.ipa](https://github.com/elvinea/Elvin-Emulator/releases/download/iphone/GameShelf.ipa) on your PC.
 2. Install it with Sideloadly.
 
 ## Copy your games
@@ -20,6 +20,14 @@ No repo is built into the app. Games are copied onto the phone, so they keep wor
 
 ### From a link or your phone
 **+** > **Download from a link** takes a direct https link to a `.zip`, `.gba`, `.gb`, `.gbc` or `.nds` file, including Dropbox, Google Drive and GitHub share links. Only download games you own or that are free to share. **Add from Files** (or **Add from this phone**) takes files you already have.
+
+## Link two games
+Open a game, tap **Link up**, then pick another game on the same phone, or **Host** on one phone and **Join** on the other. For GB, GBC and GBA, each phone runs both games in step and only swaps key presses, so a slow connection can't break the link. Both phones need a copy of both games. It works between iPhone and Android over the same Wi-Fi or a hotspot, or over Bluetooth. DS wireless is experimental: it passes the game's own packets across and needs a fast connection.
+
+Saves are only written once both phones have got past them, and a save under way when the connection drops is played out on both.
+
+## Saves
+**Back up** on a game's page gives you its `.sav`, or a zip with its save states and cheats too. **Restore** takes either, from a file or a link, and keeps the old one so you can go back. **Settings** has one zip for everything.
 
 ## Controllers
 A and B match. For GBA, X is also B and Y is Start. For DS, X and Y match and the left trigger is Start. View/Options is Select, L and R match, and holding the right trigger fast-forwards. The Menu button opens the game menu.
@@ -36,10 +44,11 @@ A and B match. For GBA, X is also B and Y is Start. For DS, X and Y match and th
 | `Core/mgba` | mGBA source, unchanged and trimmed to what's needed (MPL 2.0) |
 | `Tests/engine/run.sh` | Engine checks, using a tiny original test program |
 | `Tests/ds/run.sh` | DS engine checks, using a tiny original DS program |
+| `Tests/link/run.sh` | Link cable, two-phone and DS wireless checks |
 | `Tests/cheats/run.sh` | Loads every bundled cheat into the engine |
 | `tools` | Rebuilds the cheat library |
 
-Cheat sources: addresses from the [pret](https://github.com/pret) projects' symbol maps, and codes from the [libretro database](https://github.com/libretro/libretro-database).
+Lettering: [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch) (OFL). Cheat sources: addresses from the [pret](https://github.com/pret) projects' symbol maps, and codes from the [libretro database](https://github.com/libretro/libretro-database).
 
 ## Licence
 GPL 3, because the DS engine is. See `LICENSE`. The mGBA parts are MPL 2.0 and QuickJS is MIT.

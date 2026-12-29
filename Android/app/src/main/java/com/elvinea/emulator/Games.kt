@@ -76,6 +76,23 @@ data class Game(val file: String) {
         return t.ifEmpty { base }
     }
     companion object {
+        /** GB, GBC, GBA or NDS, from the game's own header. Remembered while the app's open. */
+        private val systems = java.util.concurrent.ConcurrentHashMap<String, String>()
+        fun system(g: Game): String = systems.getOrPut(g.file + g.path.lastModified()) {
+            when (val k = Native.kind(g.path.path.toByteArray())) { 3 -> "NDS"; 1 -> "GB"; 4 -> "GBC"; 2 -> "GBA"; else -> g.file.substringAfterLast('.').uppercase().let { if (it == "ZIP" || k < 0) "GBA" else it } }
+        }
+        /** Your copy of the game another phone is playing. Fingerprints are remembered, so only the first look is slow. */
+        fun find(c: Context, sha1: String, like: String): Rom? {
+            val p = Prefs.of(c)
+            for (g in all()) if (if (like == "GBA") system(g) == "GBA" else system(g) == "GB" || system(g) == "GBC") {
+                val key = "print:${g.file}:${g.path.length()}:${g.path.lastModified()}"
+                if ((p.getString(key, null) ?: sha1) != sha1) continue
+                val r = runCatching { Rom.load(g) }.getOrNull() ?: continue
+                p.edit().putString(key, r.info["sha1"]).apply()
+                if (r.info["sha1"] == sha1) return r
+            }
+            return null
+        }
         val types = setOf("gba", "gb", "gbc", "nds", "zip")
         fun isGame(name: String) = name.substringAfterLast('.', "").lowercase() in types
         fun all() = (Folders.games.list() ?: emptyArray()).filter { isGame(it) && !it.startsWith(".") }.map(::Game).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
@@ -119,6 +136,11 @@ class Rom(val data: ByteArray, name: String, val isDs: Boolean = false) {
             "sha1" to MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it) },
         )
     } }
+    /** Pokemon only moves in four directions, so a slightly slanted push shouldn't count as two. */
+    val fourWay: Boolean get() {
+        val at = if (isDs) 0 else if (system == "GBA") 0xA0 else 0x134
+        return data.size > at + 12 && String(data, at, 12, Charsets.ISO_8859_1).uppercase().startsWith("POKEMON")
+    }
     /** Reads a 16-bit value at a cartridge address. */
     fun half(address: Int): Int {
         val o = address - 0x08000000

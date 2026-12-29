@@ -3,5 +3,5 @@
         <item name="android:windowBackground">@color/base</item>
         <item name="android:windowLayoutInDisplayCutoutMode" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="28">shortEdges</item>
     </style>
-    <color name="base">#1A1D26</color>
+    <color name="base">#5636C9</color>
 </resources>

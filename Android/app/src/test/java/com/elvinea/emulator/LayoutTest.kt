@@ -49,6 +49,28 @@ class LayoutTest {
         assertEquals(RIGHT, PadLayout.direction(90f, 50f, r)); assertEquals(LEFT, PadLayout.direction(10f, 50f, r))
         assertEquals(UP, PadLayout.direction(50f, 5f, r)); assertEquals(DOWN, PadLayout.direction(50f, 95f, r))
         assertEquals(LEFT or UP, PadLayout.direction(15f, 15f, r)); assertEquals(0, PadLayout.direction(51f, 51f, r))
+        // A thumb pushing down while leaning left still means down
+        assertEquals(DOWN, PadLayout.direction(32f, 90f, r)); assertEquals(DOWN, PadLayout.direction(15f, 90f, r, true))
+        for (a in 0 until 360) {
+            val x = 50 + 40 * kotlin.math.cos(Math.toRadians(a.toDouble())).toFloat(); val y = 50 + 40 * kotlin.math.sin(Math.toRadians(a.toDouble())).toFloat()
+            assertEquals(1, Integer.bitCount(PadLayout.direction(x, y, r, true))); assertTrue(Integer.bitCount(PadLayout.direction(x, y, r)) in 1..2)
+        }
+        val x = 50 - 40 * kotlin.math.cos(0.733f); val y = 50 + 40 * kotlin.math.sin(0.733f)   // 42 degrees below left
+        assertEquals(LEFT, PadLayout.direction(x, y, r, true)); assertEquals(DOWN, PadLayout.direction(x, y, r, true, DOWN))
+    }
+    @Test fun linkedPadFitsEveryScreen() {
+        for ((a, b) in listOf(320 to 569, 360 to 640, 360 to 800, 393 to 873, 412 to 915, 480 to 1040, 800 to 1280)) for (cut in listOf(0f, 24f, 52f)) for (wide in listOf(false, true)) for (gba in listOf(true, false)) {
+            val w = (if (wide) b else a).toFloat(); val h = (if (wide) a else b).toFloat(); val ratio = if (gba) 2f / 3 else 0.9f
+            val l = if (wide) PadLayout(w, h, cut, 0f, 0f, 0f, gba, ds = 0, pair = ratio) else PadLayout(w, h, 0f, cut, 0f, 0f, gba, ds = 0, pair = ratio)
+            val what = "linked $w x $h cut=$cut gba=$gba"; val ks = l.keys.entries.toList(); assertEquals(what, if (gba) 10 else 8, ks.size)
+            fun inside(r: Box) = r.x >= -.01f && r.y >= -.01f && r.right <= w + .01f && r.bottom <= h + .01f
+            for ((i, k) in ks.withIndex()) {
+                assertTrue("${k.key} $what", inside(k.value))
+                for (y in ks.drop(i + 1)) if (setOf(k.key, y.key) != setOf(Key.A, Key.B)) assertFalse("${k.key} over ${y.key} $what", k.value.hits(y.value))
+                if (!wide) for (s in listOf(l.screen, l.lower!!)) assertFalse("${k.key} over a picture $what", k.value.hits(s))
+            }
+            for (s in listOf(l.screen, l.lower!!)) { assertTrue(what, inside(s)); assertEquals(what, ratio, s.h / s.w, 0.01f) }
+        }
     }
     @Test fun repoLinks() {
         for (t in listOf("https://github.com/me/my-games", "github.com/me/my-games.git", " me/my-games ", "https://www.github.com/me/my-games/tree/main/gba?x=1", "git@github.com:me/my-games.git", "ssh://git@github.com/me/my-games.git", "https://github.com/me/my-games/#readme", "ME/My-Games")) assertEquals(t, "me/my-games", SavedRepo.parse(t)?.id)

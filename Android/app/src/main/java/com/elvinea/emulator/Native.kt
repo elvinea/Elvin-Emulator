@@ -8,6 +8,8 @@ object Native {
     @JvmStatic external fun open(rom: ByteArray, savePath: ByteArray): Long
     @JvmStatic external fun openFile(path: ByteArray, savePath: ByteArray): Long
     @JvmStatic external fun dsHeader(path: ByteArray): ByteArray?
+    /** Like [identify], but 4 for Game Boy Color. */
+    @JvmStatic external fun kind(path: ByteArray): Int
     @JvmStatic external fun identify(path: ByteArray): Int
     @JvmStatic external fun isDs(h: Long): Boolean
     @JvmStatic external fun touch(h: Long, down: Boolean, x: Int, y: Int)
@@ -26,7 +28,40 @@ object Native {
     @JvmStatic external fun loadState(h: Long, state: ByteArray): Boolean
     @JvmStatic external fun cheats(h: Long, text: ByteArray): Int
     @JvmStatic external fun unzip(zip: ByteArray): ByteArray?
-    @JvmStatic external fun soundStart(h: Long): Boolean
+    @JvmStatic external fun soundStart(h: Long, pair: Boolean): Boolean
+    @JvmStatic external fun linkNew(): Long
+    @JvmStatic external fun linkLoad(l: Long, side: Int, rom: ByteArray, save: ByteArray, state: ByteArray, clock: Long): Boolean
+    @JvmStatic external fun linkStart(l: Long): Boolean
+    @JvmStatic external fun linkFrame(l: Long, a: Int, b: Int, sound: Boolean)
+    @JvmStatic external fun linkSize(l: Long, side: Int): Int
+    @JvmStatic external fun linkDraw(l: Long, side: Int, into: Bitmap, down: Int)
+    @JvmStatic external fun linkListen(l: Long, side: Int)
+    @JvmStatic external fun linkFps(l: Long): Double
+    @JvmStatic external fun linkSaves(l: Long): Int
+    @JvmStatic external fun linkSaving(l: Long): Boolean
+    @JvmStatic external fun linkSave(l: Long, side: Int): ByteArray?
+    @JvmStatic external fun linkState(l: Long, side: Int): ByteArray?
+    @JvmStatic external fun linkClose(l: Long)
+    @JvmStatic external fun netNew(host: Boolean, name: ByteArray, sys: Int, sha1: ByteArray, title: ByteArray): Long
+    @JvmStatic external fun netFeed(n: Long, data: ByteArray, size: Int)
+    @JvmStatic external fun netTake(n: Long, out: ByteArray, ms: Int): Int
+    @JvmStatic external fun netDrop(n: Long)
+    @JvmStatic external fun netStatus(n: Long): Int
+    @JvmStatic external fun netReason(n: Long): Int
+    @JvmStatic external fun netPing(n: Long): Int
+    @JvmStatic external fun netPeer(n: Long, what: Int): ByteArray
+    @JvmStatic external fun netStart(n: Long, rom: ByteArray, save: ByteArray, state: ByteArray, theirs: ByteArray)
+    @JvmStatic external fun netStartDs(n: Long, h: Long)
+    @JvmStatic external fun netLeave(n: Long, why: Int)
+    @JvmStatic external fun netFrame(n: Long, keys: Int, sound: Boolean): Int
+    @JvmStatic external fun netIdle(n: Long, paused: Boolean)
+    @JvmStatic external fun netLink(n: Long): Long
+    @JvmStatic external fun netSide(n: Long): Int
+    @JvmStatic external fun netSave(n: Long): ByteArray?
+    @JvmStatic external fun netFinish(n: Long)
+    @JvmStatic external fun netClose(n: Long)
+    @JvmStatic external fun dsIdentity(id: Int)
+    @JvmStatic external fun dsUnlink(h: Long)
     @JvmStatic external fun soundStop()
     @JvmStatic external fun soundLost(): Boolean
     @JvmStatic external fun jsStart(lib: ByteArray, app: ByteArray, data: ByteArray): Boolean

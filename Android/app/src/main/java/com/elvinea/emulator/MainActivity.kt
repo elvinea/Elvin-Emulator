@@ -10,23 +10,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 object Prefs {
     fun of(c: Context): SharedPreferences = c.applicationContext.getSharedPreferences("emulator", Context.MODE_PRIVATE)
 }
 
 /** Buttons from a Bluetooth or USB controller, whichever screen is showing. */
-interface PadListener { val isDs: Boolean; fun keys(k: Int); fun menu(); fun fast(on: Boolean) }
+interface PadListener { val isDs: Boolean; val fourWay: Boolean; fun keys(k: Int); fun menu(); fun fast(on: Boolean) }
 
 class MainActivity : ComponentActivity() {
     var padListener: PadListener? = null
@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
+        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         Folders.make(this)
         if (intent.getBooleanExtra("demo", false)) Demo.seed(this)
         setContent { AppTheme { Surface { Home() } } }
@@ -72,9 +72,11 @@ class MainActivity : ComponentActivity() {
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
         val l = padListener
         if (l == null || !fromPad(e) || e.action != MotionEvent.ACTION_MOVE) return super.dispatchGenericMotionEvent(e)
-        val x = e.getAxisValue(MotionEvent.AXIS_X).let { if (kotlin.math.abs(it) > 0.45f) it else e.getAxisValue(MotionEvent.AXIS_HAT_X) }
-        val y = e.getAxisValue(MotionEvent.AXIS_Y).let { if (kotlin.math.abs(it) > 0.45f) it else e.getAxisValue(MotionEvent.AXIS_HAT_Y) }
-        val s = (if (x > 0.45f) RIGHT else if (x < -0.45f) LEFT else 0) or (if (y > 0.45f) DOWN else if (y < -0.45f) UP else 0)
+        // The stick gets the same treatment as a thumb on the screen, so leaning a little doesn't count as a diagonal
+        val x = e.getAxisValue(MotionEvent.AXIS_X); val y = e.getAxisValue(MotionEvent.AXIS_Y)
+        val hx = e.getAxisValue(MotionEvent.AXIS_HAT_X); val hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        val s = if (kotlin.math.hypot(x, y) > 0.45f) PadLayout.direction(x, y, l.fourWay, stick)
+            else (if (hx > 0.45f) RIGHT else if (hx < -0.45f) LEFT else 0) or (if (hy > 0.45f) DOWN else if (hy < -0.45f) UP else 0)
         if (s != stick) { stick = s; padSeen = true; l.keys(buttons or stick) }
         return true
     }
@@ -83,20 +85,20 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    val accent = Color(0xFFD7493F)
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Color(0xFFFF8A7E), onPrimary = Color(0xFF3B0905), primaryContainer = accent, onPrimaryContainer = Color.White, secondaryContainer = Color(0xFF3A3F4E), onSecondaryContainer = Color(0xFFE6E8EF),
-        background = Color(0xFF15171E), surface = Color(0xFF15171E), surfaceVariant = Color(0xFF2A2E3A), surfaceContainer = Color(0xFF1F222B), surfaceContainerHigh = Color(0xFF262A35), surfaceContainerLow = Color(0xFF1B1E26), onSurface = Color(0xFFECEDF2), onSurfaceVariant = Color(0xFFB4B8C5),
-    ) else lightColorScheme(
-        primary = Color(0xFFB5352C), onPrimary = Color.White, primaryContainer = accent, onPrimaryContainer = Color.White, secondaryContainer = Color(0xFFE3E5EC), onSecondaryContainer = Color(0xFF23262F),
-        background = Color(0xFFF6F6F9), surface = Color(0xFFF6F6F9), surfaceVariant = Color(0xFFE5E7EE), surfaceContainer = Color(0xFFEDEEF3), surfaceContainerHigh = Color(0xFFE7E8EF), surfaceContainerLow = Color(0xFFF1F2F6), onSurface = Color(0xFF1B1D25), onSurfaceVariant = Color(0xFF565B69),
+    val c = androidx.compose.ui.platform.LocalContext.current
+    val colors = darkColorScheme(
+        primary = Look.lime, onPrimary = Look.ink, primaryContainer = Look.lime, onPrimaryContainer = Look.ink, secondaryContainer = Color(0xFF3A2299), onSecondaryContainer = Color.White, secondary = Look.warm, tertiary = Look.gold,
+        background = Look.ink, surface = Look.ink, surfaceVariant = Color(0xFF2B2840), surfaceContainer = Color(0xFF1E1C2D), surfaceContainerHigh = Color(0xFF262338), surfaceContainerHighest = Color(0xFF322E48), surfaceContainerLow = Color(0xFF1A1828), onSurface = Color(0xFFF1EFFA), onSurfaceVariant = Look.soft, onBackground = Color(0xFFF1EFFA),
     )
-    MaterialTheme(colorScheme = colors, content = content)
+    val f = Look.font(c); val t = androidx.compose.material3.Typography()
+    val type = t.copy(headlineSmall = t.headlineSmall.copy(fontFamily = f, fontWeight = FontWeight.Bold), titleLarge = t.titleLarge.copy(fontFamily = f, fontWeight = FontWeight.Bold), titleSmall = t.titleSmall.copy(fontFamily = f, fontWeight = FontWeight.Bold), labelLarge = t.labelLarge.copy(fontFamily = f, fontWeight = FontWeight.Bold, fontSize = 16.sp))
+    MaterialTheme(colorScheme = colors, typography = type, content = content)
 }
 
 /** Fills the app with the built-in test program, for the automated checks only. */
 object Demo {
     fun seed(c: Context) {
+        Prefs.of(c).edit().putBoolean("shelfDS", false).putString("linkName", "James").apply()
         listOf(Folders.games, Folders.saves, Folders.cheats, Folders.states).forEach { it.deleteRecursively(); it.mkdirs() }
         val rom = c.assets.open("testrom.gba").use { it.readBytes() }
         for ((name, code) in listOf("Button Test" to "TEST", "Kanto Demo" to "BPRE", "Hyrule Demo" to "BZME", "Mushroom Demo" to "AA2E")) {

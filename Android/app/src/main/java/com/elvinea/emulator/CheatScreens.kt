@@ -171,7 +171,7 @@ private fun fetchPage(typed: String): String {
     try {
         val c = url.openConnection() as HttpURLConnection
         c.connectTimeout = 20000; c.readTimeout = 30000
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) ElvinEmulator")
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) GameShelf")
         try {
             if (c.responseCode == 404) throw Problem("There's nothing at that link.")
             if (c.responseCode != 200) throw Problem("That site wouldn't let the app read the page. Open it in your browser, copy the codes and use Paste instead.")

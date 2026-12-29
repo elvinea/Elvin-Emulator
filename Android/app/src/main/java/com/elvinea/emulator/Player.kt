@@ -39,8 +39,20 @@ fun Player(p: Page.Play, leave: () -> Unit) {
     val prefs = Prefs.of(c)
     val speed = prefs.getInt("speed", 3)
     val cheats = remember { CheatList(p.game, p.rom) }
-    val emu = remember { Emulator.open(p.game, p.rom, cheats.text, prefs.getBoolean("sound", true))?.also { if (p.resume && p.game.auto.exists) it.load(p.game.auto) } }
-    if (emu == null) { Note("This game won't start. Try copying it again.", leave); return }
+    val sound = prefs.getBoolean("sound", true)
+    val session = (p.link as? Cable.Phone)?.session
+    val linked = p.link !is Cable.None
+    val emu = remember {
+        when (val l = p.link) {
+            is Cable.None -> Emulator.open(p.game, p.rom, cheats.text, sound)
+            is Cable.Pair -> { Vault.keep(p.game); Vault.keep(l.game); Emulator.open(p.game, p.rom, l.game, l.rom, sound) }
+            is Cable.Phone -> { if (p.rom.isDs) Vault.keep(p.game); l.session.box?.let { Emulator.open(c, p.game, p.rom, it, sound) } }
+        }?.also { if ((!linked || p.rom.isDs) && p.from?.exists == true) it.load(p.from) }
+    }
+    if (emu == null) { Note("This game won't start. Try copying it again.") { session?.finish(null); leave() }; return }
+    var over by remember { mutableStateOf<String?>(null) }
+    var waiting by remember { mutableStateOf(false) }
+    val friend = remember { session?.box?.peer(0) ?: "" }
     var menu by remember { mutableStateOf(false) }
     var cheating by remember { mutableStateOf(false) }
     var fast by remember { mutableStateOf(false) }
@@ -54,8 +66,13 @@ fun Player(p: Page.Play, leave: () -> Unit) {
             onMenu = { menu = true }
             onFast = { fast = it }
             onWake = { act.padSeen = false }
+            fourWay = p.rom.fourWay
             if (emu.isDs) ds = prefs.getInt("dsScreens", 0)
-            onSwap = { ds = (ds + 1) % 3; prefs.edit().putInt("dsScreens", ds).apply() }
+            if (p.link is Cable.Pair) {
+                ds = 0; pair = if (gba) 2f / 3 else 0.9f
+                onPick = { release(); chosen = it; emu.chosen = it }
+                onSwap = { onPick?.invoke(1 - chosen) }
+            } else onSwap = { ds = (ds + 1) % 3; prefs.edit().putInt("dsScreens", ds).apply() }
             onStylus = emu::touch
             setOnApplyWindowInsetsListener { _, w ->
                 // Only the camera cut-out counts. The bars come and go, and the buttons must not move under your thumbs when they do.
@@ -65,18 +82,21 @@ fun Player(p: Page.Play, leave: () -> Unit) {
             }
         }
     }
-    fun quit() { emu.pause(); emu.save(p.game.auto); emu.close(); leave() }
+    fun quit() { emu.pause(); if (!linked || p.rom.isDs) emu.save(p.game.auto); emu.close(); session?.finish(null); leave() }
 
-    LaunchedEffect(fast) { emu.speed = if (fast) speed else 1; view.fastOn = fast }
+    LaunchedEffect(fast) { if (linked) { fast = false; view.fastOn = false; return@LaunchedEffect }; emu.speed = if (fast) speed else 1; view.fastOn = fast }
     LaunchedEffect(act.padSeen) { view.showPad = !act.padSeen }
     LaunchedEffect(menu, front) { if (menu || !front) { emu.pause(); view.release(); act.padReset() } else emu.play() }
 
     val owner = LocalLifecycleOwner.current
     DisposableEffect(Unit) {
         emu.onFrame = view::show
-        cheats.changed = emu::cheats
+        if (!linked) cheats.changed = emu::cheats
+        emu.onLinkEnd = { why -> view.post { menu = false; over = LinkSession.why(why, friend) } }
+        emu.onWaiting = { on -> view.post { waiting = on } }
         act.padListener = object : PadListener {
             override val isDs = emu.isDs
+            override val fourWay = p.rom.fourWay
             override fun keys(k: Int) { held[1] = if (menu) 0 else k; emu.keys(held[0] or held[1]) }
             override fun menu() { menu = !menu }
             override fun fast(on: Boolean) { fast = on }
@@ -86,15 +106,16 @@ fun Player(p: Page.Play, leave: () -> Unit) {
             if (e == Lifecycle.Event.ON_RESUME) front = true
             // Pause at once and keep a snapshot, in case Android closes the app while it's away.
             if (e == Lifecycle.Event.ON_PAUSE) { front = false; emu.pause() }
-            if (e == Lifecycle.Event.ON_STOP) emu.save(p.game.auto)
+            if (e == Lifecycle.Event.ON_STOP && (!linked || p.rom.isDs)) emu.save(p.game.auto)
         }
         owner.lifecycle.addObserver(watch)
         onDispose {
             owner.lifecycle.removeObserver(watch)
             act.padListener = null; act.padSeen = false; act.padReset()
             act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            emu.onFrame = null
+            emu.onFrame = null; emu.onLinkEnd = null; emu.onWaiting = null
             emu.close()
+            session?.finish(null)
         }
     }
     DisposableEffect(menu) {
@@ -106,10 +127,28 @@ fun Player(p: Page.Play, leave: () -> Unit) {
 
     BackHandler(!menu) { menu = true }
     AndroidView({ view }, Modifier.fillMaxSize().testTag("pad"))
+    if (waiting && !menu) Box(Modifier.fillMaxSize().padding(bottom = 200.dp), Alignment.Center) { Text("Waiting for ${friend.ifEmpty { "the other phone" }}…", Modifier.background(Look.ink.copy(alpha = 0.9f), RoundedCornerShape(24.dp)).padding(18.dp, 12.dp), style = Look.text(17)) }
+    over?.let { Note("$it " + if (p.rom.isDs) "Your game carries on." else "Anything you saved in the game is safe.") { over = null; if (!p.rom.isDs) quit() } }
     if (menu) {
-        if (cheating) CheatPages(cheats) { cheating = false }
+        if (linked) LinkMenu(p, { menu = false }, ::quit)
+        else if (cheating) CheatPages(cheats) { cheating = false }
         else GameMenu(p.game, emu, cheats, fast, speed, { fast = it }, { cheating = true }, { menu = false }, ::quit)
     }
+}
+
+/** The menu while two games are linked. States, cheats and fast forward would put the two out of step. */
+@Composable
+private fun LinkMenu(p: Page.Play, close: () -> Unit, quit: () -> Unit) {
+    var sure by remember { mutableStateOf(false) }
+    Titled(p.game.title, close) { inset ->
+        Column(Modifier.fillMaxSize().padding(inset)) {
+            Button(close, Modifier.fillMaxWidth().padding(16.dp, 8.dp)) { Text("Keep playing") }
+            Hint(if (p.link is Cable.Pair) "Tap a picture, or the button at the top middle, to pick which game the buttons work." else "The other phone waits while this menu is open.")
+            ListItem({ Text("Unplug and go back") }, Modifier.clickable { sure = true })
+            Hint("Finish any trade first, and save inside the game if you want to keep what you've done. Save states, cheats and fast forward are off while you're linked.")
+        }
+    }
+    if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; quit() }) { Text("Unplug") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, text = { Text("Stop linking?") })
 }
 
 @Composable

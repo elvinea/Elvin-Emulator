@@ -51,9 +51,13 @@ sealed interface Page {
     data object Link : Page
     data object Settings : Page
     class Files(val repo: SavedRepo) : Page
-    class Play(val game: Game, val rom: Rom, val resume: Boolean) : Page
+    class Play(val game: Game, val rom: Rom, val from: Slot?, val link: Cable = Cable.None) : Page
+    class One(val game: Game) : Page
+    class LinkUp(val game: Game, val rom: Rom) : Page
     class Cheats(val list: CheatList) : Page
 }
+/** What a game's linked to, if anything. */
+sealed interface Cable { data object None : Cable; class Pair(val game: Game, val rom: Rom) : Cable; class Phone(val session: LinkSession) : Cable }
 
 @Composable
 fun Home() {
@@ -64,8 +68,10 @@ fun Home() {
         Page.Link -> WebGamePage { page = Page.Shelf }
         Page.Settings -> SettingsPage { page = Page.Shelf }
         is Page.Files -> RepoFiles(p.repo) { page = Page.Repos }
-        is Page.Play -> key(p) { Player(p) { page = Page.Shelf } }
-        is Page.Cheats -> CheatPages(p.list) { page = Page.Shelf }
+        is Page.Play -> key(p) { Player(p) { page = Page.One(p.game) } }
+        is Page.Cheats -> CheatPages(p.list) { page = Page.One(p.list.game) }
+        is Page.One -> key(p) { GamePage(p.game, { page = Page.Shelf }) { page = it } }
+        is Page.LinkUp -> LinkPage(p.game, p.rom, { page = Page.One(p.game) }) { page = it }
     }
 }
 
@@ -81,91 +87,7 @@ fun Titled(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() 
 }
 
 @Composable
-private fun Shelf(go: (Page) -> Unit) {
-    val c = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var games by remember { mutableStateOf(Game.all()) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var removing by remember { mutableStateOf<Game?>(null) }
-    var add by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { u ->
-        if (u.isNotEmpty()) scope.launch { busy = true; problem = withContext(Dispatchers.IO) { addFiles(c, u) }; games = Game.all(); busy = false }
-    }
-    fun load(g: Game, then: (Rom) -> Unit) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { Rom.load(g).also { CheatEngine.start(c) } } }
-            busy = false
-            r.onSuccess(then).onFailure { problem = if (it is Problem) it.message else "This game couldn't be opened." }
-        }
-    }
-    fun play(g: Game, resume: Boolean = true) = load(g) { go(Page.Play(g, it, resume)) }
-
-    Titled("Games", null, {
-        IconButton({ go(Page.Settings) }) { Icon(Icons.Default.Settings, "Settings") }
-        Box {
-            IconButton({ add = true }) { Icon(Icons.Default.Add, "Add games") }
-            DropdownMenu(add, { add = false }) {
-                DropdownMenuItem({ Text("Copy from a repo") }, { add = false; go(Page.Repos) })
-                DropdownMenuItem({ Text("Download from a link") }, { add = false; go(Page.Link) })
-                DropdownMenuItem({ Text("Add from this phone") }, { add = false; pick.launch(arrayOf("*/*")) })
-            }
-        }
-    }) { inset ->
-        if (games.isEmpty()) Column(Modifier.fillMaxSize().padding(inset).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text("No games yet", style = MaterialTheme.typography.headlineSmall)
-            Text("Copy them from a GitHub repo, download one from a link, or pick files already on this phone.", Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            Button({ go(Page.Repos) }) { Text("Copy from a repo") }
-            TextButton({ go(Page.Link) }) { Text("Download from a link") }
-            TextButton({ pick.launch(arrayOf("*/*")) }) { Text("Add from this phone") }
-        } else LazyVerticalGrid(GridCells.Adaptive(152.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, inset.calculateTopPadding() + 8.dp, 16.dp, inset.calculateBottomPadding() + 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(games, key = { it.file }) { g -> Tile(g, { play(g) }, { play(g, false) }, { load(g) { go(Page.Cheats(CheatList(g, it))) } }, { removing = g }) }
-        }
-    }
-    problem?.let { Note(it) { problem = null } }
-    removing?.let { g ->
-        AlertDialog({ removing = null }, { TextButton({ g.path.delete(); games = Game.all(); removing = null }) { Text("Remove") } }, dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
-            title = { Text("Remove ${g.title}?") }, text = { Text("Your save and cheats stay on the phone.") })
-    }
-}
-
-@Composable
 fun Note(text: String, close: () -> Unit) = AlertDialog(close, { TextButton(close) { Text("OK") } }, text = { Text(text) })
-
-/** A game on the shelf: the last thing you saw in it, or its name on a coloured card. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Tile(g: Game, play: () -> Unit, fresh: () -> Unit, cheats: () -> Unit, remove: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val picture by produceState<Bitmap?>(null, g) { value = withContext(Dispatchers.IO) { g.auto.picture() } }
-    Column(Modifier.combinedClickable(onClickLabel = "Play", onLongClickLabel = "More", onLongClick = { menu = true }, onClick = play)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(12.dp)), Alignment.Center) {
-            val p = picture
-            if (p != null) Image(p.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.None)
-            else {
-                val hue = (g.title.fold(7) { a, ch -> (a * 31 + ch.code) and 0xFFFF } % 360).toFloat()
-                Box(Modifier.fillMaxSize().background(Color.hsv(hue, 0.45f, 0.42f)).padding(10.dp), Alignment.Center) {
-                    Text(g.title, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(g.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More for ${g.title}") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Play") }, { menu = false; play() })
-                    if (g.auto.exists) DropdownMenuItem({ Text("Start from title screen") }, { menu = false; fresh() })
-                    DropdownMenuItem({ Text("Cheats") }, { menu = false; cheats() })
-                    DropdownMenuItem({ Text("Remove") }, { menu = false; remove() })
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun Heading(t: String) = Text(t, Modifier.padding(16.dp, 20.dp, 16.dp, 6.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -290,6 +212,14 @@ fun Switched(title: String, on: Boolean, help: String = "", set: (Boolean) -> Un
 private fun SettingsPage(back: () -> Unit) {
     val p = Prefs.of(LocalContext.current)
     val web = LocalUriHandler.current
+    val c = LocalContext.current
+    var note by remember { mutableStateOf<String?>(null) }
+    var zip by remember { mutableStateOf<ByteArray?>(null) }
+    val out = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u -> val d = zip; if (u != null && d != null) note = saveTo(c, u, d) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) note = try { Vault.restoreAll(c.contentResolver.openInputStream(u)!!.use { it.readBytes() }).let { "Restored saves for $it game${if (it == 1) "" else "s"}. The ones you had are still under each game's Restore button." } } catch (e: Exception) { (e as? Problem)?.message ?: "That file couldn't be read." }
+    }
+    note?.let { Note(it) { note = null } }
     var sound by remember { mutableStateOf(p.getBoolean("sound", true)) }
     var smooth by remember { mutableStateOf(p.getBoolean("smooth", false)) }
     var haptics by remember { mutableStateOf(p.getBoolean("haptics", true)) }
@@ -298,6 +228,10 @@ private fun SettingsPage(back: () -> Unit) {
     Titled("Settings", back) { inset ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = inset) {
             item {
+                Heading("Saves")
+                ListItem({ Text("Back up every save") }, Modifier.combinedClickableSimple { try { zip = Vault.zip(null); out.launch("Game Shelf backup.zip") } catch (e: Problem) { note = e.message } })
+                ListItem({ Text("Restore a backup") }, Modifier.combinedClickableSimple { pick.launch(arrayOf("*/*")) })
+                Hint("One zip with every game's save, save states and cheats. It works on the iPhone and Android versions of this app.")
                 Heading("Sound")
                 Switched("Game sound", sound) { sound = it; p.edit().putBoolean("sound", it).apply() }
                 Heading("Screen and buttons")
@@ -311,6 +245,7 @@ private fun SettingsPage(back: () -> Unit) {
                 TextButton({ web.openUri("https://github.com/mgba-emu/mgba") }, Modifier.padding(horizontal = 4.dp)) { Text("mGBA 0.10.5 by Jeffrey Pfau (MPL 2.0)") }
                 TextButton({ web.openUri("https://github.com/melonDS-emu/melonDS") }, Modifier.padding(horizontal = 4.dp)) { Text("melonDS 1.1 by Arisotura and team (GPL 3)") }
                 TextButton({ web.openUri("https://github.com/elvinea/Elvin-Emulator") }, Modifier.padding(horizontal = 4.dp)) { Text("This app's source code (GPL 3)") }
+                TextButton({ web.openUri("https://fonts.google.com/specimen/Chakra+Petch") }, Modifier.padding(horizontal = 4.dp)) { Text("Lettering: Chakra Petch by Cadson Demak (OFL)") }
                 TextButton({ web.openUri("https://github.com/libretro/libretro-database") }, Modifier.padding(horizontal = 4.dp)) { Text("Published codes: libretro database") }
                 Hint("Uninstalling the app deletes its games and saves.")
             }

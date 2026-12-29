@@ -76,7 +76,10 @@ object WebGame {
     /** Downloads to a file, checks it really is a game, and puts it with your others. */
     fun add(text: String, stop: AtomicBoolean = AtomicBoolean(), progress: (Float) -> Unit = {}): Game = fetch(link(text) ?: throw Problem("That doesn't look like a link. It should start with https://"), stop, progress)
 
-    internal fun fetch(address: String, stop: AtomicBoolean, progress: (Float) -> Unit): Game {
+    /** A small file, such as a save. */
+    fun file(text: String): ByteArray = download(link(text) ?: throw Problem("That doesn't look like a link. It should start with https://"), AtomicBoolean(), {}) { f, _ -> f.readBytes() }
+    internal fun fetch(address: String, stop: AtomicBoolean, progress: (Float) -> Unit): Game = download(address, stop, progress, ::keep)
+    private fun <T> download(address: String, stop: AtomicBoolean, progress: (Float) -> Unit, then: (File, String) -> T): T {
         val tmp = File.createTempFile(".link", ".tmp", Folders.games)
         var c: HttpURLConnection? = null
         try {
@@ -84,7 +87,7 @@ object WebGame {
             for (hop in 0..8) {
                 c = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 20000; readTimeout = 60000; useCaches = false; instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) ElvinEmulator"); setRequestProperty("Accept-Encoding", "identity")
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) GameShelf"); setRequestProperty("Accept-Encoding", "identity")
                 }
                 if (c.responseCode !in listOf(301, 302, 303, 307, 308)) break
                 val next = URL(url, c.getHeaderField("Location") ?: break)
@@ -113,7 +116,7 @@ object WebGame {
                 o.fd.sync()
             } }
             if (size >= 0 && n != size) throw IOException("cut off")
-            return keep(tmp, suggested(c.getHeaderField("Content-Disposition"), url))
+            return then(tmp, suggested(c.getHeaderField("Content-Disposition"), url))
         } catch (e: IOException) {
             throw Problem(if (Folders.games.usableSpace < 1_000_000) "This phone is full." else "The download didn't finish. Check the link and your connection.")
         } finally { c?.disconnect(); tmp.delete() }

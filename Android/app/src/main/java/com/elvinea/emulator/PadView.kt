@@ -20,6 +20,14 @@ class PadView(c: Context) : View(c) {
     var gba = true; set(v) { if (field != v) { field = v; relayout() } }
     /** -1 for other consoles, otherwise which DS screen is bigger. */
     var ds = -1; set(v) { if (field != v) { field = v; release(); relayout() } }
+    /** Set when two games are linked: a picture's height over its width. */
+    var pair = 0f; set(v) { if (field != v) { field = v; release(); relayout() } }
+    /** Which linked game the buttons work, and what a tap on a picture does. */
+    var chosen = 0; set(v) { field = v; invalidate() }
+    var onPick: ((Int) -> Unit)? = null
+    /** Pokemon and other games that only move in four directions. */
+    var fourWay = false
+    private var way = 0
     var onSwap: () -> Unit = {}
     var onStylus: (Pair<Float, Float>?) -> Unit = {}
     private var pen = -1
@@ -46,7 +54,7 @@ class PadView(c: Context) : View(c) {
         if (!n.contentEquals(safe)) { safe = n; relayout() }
     }
     private fun relayout() {
-        if (width > 0 && height > 0) pad = PadLayout(width / dp, height / dp, safe[0], safe[1], safe[2], safe[3], gba, showPad, ds)
+        if (width > 0 && height > 0) pad = PadLayout(width / dp, height / dp, safe[0], safe[1], safe[2], safe[3], gba, showPad, ds, pair)
         invalidate()
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { release(); relayout() }
@@ -67,7 +75,11 @@ class PadView(c: Context) : View(c) {
                 if (pad.keys[Key.FAST]?.has(x, y, 4f) == true) { fastOn = !fastOn; onFast(fastOn); return true }
                 if (pad.keys[Key.SWAP]?.has(x, y, 4f) == true) { onSwap(); return true }
                 val low = pad.lower
-                if (pad.keys[Key.DPAD]?.has(x, y, if (low == null) 18f else 8f) == true) { live += id; onDpad += id }
+                // Thumbs often land just outside, so the pad also takes the space out to the edges of the screen
+                val grab = if (low == null) 22f else 10f
+                val d = pad.keys[Key.DPAD]; val pick = onPick
+                if (d != null && x <= d.right + grab && y >= d.y - grab && y <= d.bottom + 40 && pad.at(x, y) == 0) { live += id; onDpad += id }
+                else if (pick != null && low != null && pad.at(x, y) == 0 && (low.has(x, y) || pad.screen.has(x, y))) { pick(if (low.has(x, y)) 1 else 0); return true }
                 // Buttons come first where they overlap the touchscreen
                 else if (pen < 0 && low != null && low.has(x, y) && pad.at(x, y) == 0) pen = id
                 else live += id
@@ -81,8 +93,9 @@ class PadView(c: Context) : View(c) {
             val x = e.getX(k) / dp; val y = e.getY(k) / dp
             if (p == pen) onStylus(pad.stylus(x, y))
             if (p !in live) continue
-            m = m or if (p in onDpad) pad.keys[Key.DPAD]?.let { PadLayout.direction(x, y, it) } ?: 0 else pad.at(x, y)
+            m = m or if (p in onDpad) pad.keys[Key.DPAD]?.let { PadLayout.direction(x, y, it, fourWay, way).also { w -> way = w } } ?: 0 else pad.at(x, y)
         }
+        if (onDpad.isEmpty()) way = 0
         press(m)
         return true
     }
@@ -96,22 +109,28 @@ class PadView(c: Context) : View(c) {
 
     // ---- drawing ----
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Look.typeface(c) }
     private val image = Paint()
+    private val half = android.graphics.Rect()
     private val r = RectF(); private val path = Path()
     private fun grey(v: Int, a: Float) = ((a * 255).toInt().coerceIn(0, 255) shl 24) or (v shl 16) or (v shl 8) or v
     private fun tint(c: Int, a: Float) = ((a * 255).toInt().coerceIn(0, 255) shl 24) or (c and 0xFFFFFF)
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(0xFF121318.toInt())
+        c.drawColor(0xFF14131F.toInt())
         c.save(); c.scale(dp, dp)
         frame?.let {
             image.isFilterBitmap = smooth
             val low = pad.lower
             r.set(pad.screen.x, pad.screen.y, pad.screen.right, pad.screen.bottom)
-            if (low == null || it.height != 384) c.drawBitmap(it, null, r, image) else {
-                c.drawBitmap(it, topHalf, r, image)
-                r.set(low.x, low.y, low.right, low.bottom); c.drawBitmap(it, bottomHalf, r, image)
+            if (low == null || it.height < it.width) c.drawBitmap(it, null, r, image) else {
+                half.set(0, 0, it.width, it.height / 2); c.drawBitmap(it, half, r, image)
+                r.set(low.x, low.y, low.right, low.bottom); half.set(0, it.height / 2, it.width, it.height); c.drawBitmap(it, half, r, image)
+                if (pair > 0) {
+                    val b = if (chosen == 0) pad.screen else low
+                    ink.style = Paint.Style.STROKE; ink.strokeWidth = 3f; ink.color = tint(LIME, 1f)
+                    c.drawRect(b.x + 1.5f, b.y + 1.5f, b.right - 1.5f, b.bottom - 1.5f, ink); ink.style = Paint.Style.FILL
+                }
             }
         }
         val s = if (height >= width) 1f else strength
@@ -136,7 +155,7 @@ class PadView(c: Context) : View(c) {
                         fill.color = grey(if (held and m != 0) 255 else 140, maxOf(s, 0.6f)); c.drawPath(path, fill)
                     }
                 }
-                Key.A, Key.B, Key.X, Key.Y -> { fill.color = if (on) grey(158, 0.95f) else tint(ACCENT, s * 0.9f); c.drawOval(r, fill); label(c, k.label, b, b.w * 0.36f, s) }
+                Key.A, Key.B, Key.X, Key.Y -> { fill.color = if (on) grey(158, 0.95f) else tint(ACCENT, s * 0.9f); c.drawOval(r, fill); label(c, k.label, b, b.w * 0.36f, s, INK) }
                 Key.SWAP -> {
                     ink.style = Paint.Style.STROKE; ink.strokeWidth = 2f; ink.color = grey(255, maxOf(s, 0.6f))
                     c.drawRoundRect(b.cx - 8, b.cy - 11, b.cx + 8, b.cy - 1, 2f, 2f, ink); c.drawRoundRect(b.cx - 8, b.cy + 2, b.cx + 8, b.cy + 12, 2f, 2f, ink)
@@ -144,8 +163,8 @@ class PadView(c: Context) : View(c) {
                 }
                 Key.MENU -> { fill.color = grey(255, maxOf(s, 0.6f)); for (i in -1..1) c.drawRoundRect(b.cx - 10, b.cy + i * 6.5f - 1.2f, b.cx + 10, b.cy + i * 6.5f + 1.2f, 1.2f, 1.2f, fill) }
                 Key.FAST -> {
-                    if (fastOn) { fill.color = tint(ACCENT, 1f); c.drawRoundRect(b.x + 3, b.y + 3, b.right - 3, b.bottom - 3, 12f, 12f, fill) }
-                    fill.color = grey(255, maxOf(s, 0.6f))
+                    if (fastOn) { fill.color = tint(LIME, 1f); c.drawRoundRect(b.x + 3, b.y + 3, b.right - 3, b.bottom - 3, 12f, 12f, fill) }
+                    fill.color = if (fastOn) tint(INK, 1f) else grey(255, maxOf(s, 0.6f))
                     for (x in listOf(b.cx - 10, b.cx)) { path.reset(); path.moveTo(x, b.cy - 7); path.lineTo(x + 10, b.cy); path.lineTo(x, b.cy + 7); path.close(); c.drawPath(path, fill) }
                 }
                 else -> {
@@ -191,9 +210,9 @@ class PadView(c: Context) : View(c) {
         }
     }
     companion object {
-        private val topHalf = android.graphics.Rect(0, 0, 256, 192)
-        private val bottomHalf = android.graphics.Rect(0, 192, 256, 384)
-        const val ACCENT = 0xD7493F
+        const val ACCENT = 0xFF9D5C
+        const val LIME = 0xD7FF5E
+        const val INK = 0x14131F
         private val arrows = listOf(Triple(UP, 0, -1), Triple(DOWN, 0, 1), Triple(LEFT, -1, 0), Triple(RIGHT, 1, 0))
     }
 }
