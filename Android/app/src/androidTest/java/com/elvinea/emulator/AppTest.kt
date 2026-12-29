@@ -216,7 +216,7 @@ class AppTest {
         val d = File(c.getExternalFilesDir(null)!!.parentFile, "shots").apply { mkdirs() }
         ins.uiAutomation.takeScreenshot()?.let { b -> File(d, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
-    private fun await(m: SemanticsMatcher) { ui.waitUntil(15000) { ui.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() } }
+    private fun await(m: SemanticsMatcher) = try { ui.waitUntil(15000) { ui.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() } } catch (e: ComposeTimeoutException) { shot("99-stuck"); throw AssertionError("never saw ${m.description}", e) }
     private fun tap(t: String) { await(hasText(t)); ui.onNodeWithText(t).performClick() }
     private fun find(g: android.view.View): PadView? = g as? PadView ?: (g as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).firstNotNullOfOrNull { find(p.getChildAt(it)) } }
     private fun pad(a: MainActivity) = find(a.window.decorView)!!
