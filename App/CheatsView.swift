@@ -72,7 +72,7 @@ struct CheatsList: View {
         .searchable(text: $search, prompt: "Search cheats")
         .overlay { if !search.isEmpty && groups.isEmpty && list.match != nil { ContentUnavailableView.search(text: search) } }
         .navigationTitle("Cheats").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarLeading) { if list.onCount > 0 { Button("All off") { list.allOff() } } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { if list.onCount > 0 { Button("All off") { list.allOff() } } } }
         .task { await list.findMatch() }
         .sheet(isPresented: $showCode) { OwnCode(list: list) }
         .alert("Cheats", isPresented: Binding(get: { list.error != nil && !showCode }, set: { if !$0 { list.error = nil } })) { Button("OK") {} } message: { Text(list.error ?? "") }

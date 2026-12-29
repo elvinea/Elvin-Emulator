@@ -27,7 +27,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.switches["Walk through walls"].waitForExistence(timeout: 20) || app.staticTexts["Give me any item"].waitForExistence(timeout: 5)); shot("06-cheats")
         tap(app.buttons["Give me any item"]); shot("07-items")
         tap(app.buttons["Master Ball"].firstMatch); shot("08-cheats-added")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.navigationBars["Cheats"].buttons.element(boundBy: 0))
         tap(app.buttons["load-1"])
         XCTAssertTrue(app.buttons["pad-menu"].waitForExistence(timeout: 8)); app.buttons["pad-menu"].tap()
         app.swipeUp(); tap(app.buttons["Back to games"])
