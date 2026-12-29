@@ -78,7 +78,7 @@ for b,(cd,rev,c) in sorted(games.items()):
     pk='pokemon' in b.lower()
     names=collections.Counter(n for n,_,_ in c);used=set();out=[];cnt=collections.Counter()
     for n,g,h in c:
-        u=n if names[n]==1 and len(n)>3 else f'{g}: {n}'
+        u=n if names[n]==1 and len(n)>3 and g!='All Items' else f'{g}: {n}'
         k=u;i=2
         while k.lower() in used: k=f'{u} ({i})';i+=1
         used.add(k.lower())
