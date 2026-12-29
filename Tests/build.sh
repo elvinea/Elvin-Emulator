@@ -13,4 +13,5 @@ for f in Core/units/*.c Core/bridge/EmuCore.c Core/dsunits/* Core/bridge/DSCore.
 done > "$B/todo"
 tr '\n' '\0' < "$B/todo" | xargs -0 -P4 -n1 sh -c 'eval "$1"' _   # not -I: the Mac's xargs cuts long lines
 rm -f "$B/libemu.a"; ar rcs "$B/libemu.a" "$B"/o/*.o
-link() { "$CC" -std=gnu11 -g -w $EXTRA -ICore/bridge -c "$1" -o "$2.main.o" && "$CXX" $EXTRA "$2.main.o" "$B/libemu.a" -o "$2" -lz -lm -lpthread; }
+MACLIBS=; [ "$(uname)" = Darwin ] && MACLIBS="-framework CoreFoundation" || true
+link() { "$CC" -std=gnu11 -g -w $EXTRA -ICore/bridge -c "$1" -o "$2.main.o" && "$CXX" $EXTRA "$2.main.o" "$B/libemu.a" -o "$2" -lz -lm -lpthread $MACLIBS; }
