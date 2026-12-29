@@ -1,9 +1,9 @@
 # Builds both engines into $B/libemu.a. Sourced by the test scripts, from the repo root.
 B=${TMPDIR:-/tmp}/emu-test; mkdir -p "$B/o"
-DEF="-DMINIMAL_CORE=1 -DDISABLE_THREADING -DM_CORE_GBA -DM_CORE_GB -DMGBA_STANDALONE -DHAVE_STRDUP -DHAVE_STRNDUP -DHAVE_LOCALTIME_R -DHAVE_LOCALE -DHAVE_USELOCALE -DHAVE_STRTOF_L -D_GNU_SOURCE $EXTRA"
+DEF="-DEMU_WIRE_TEST -DMINIMAL_CORE=1 -DDISABLE_THREADING -DM_CORE_GBA -DM_CORE_GB -DMGBA_STANDALONE -DHAVE_STRDUP -DHAVE_STRNDUP -DHAVE_LOCALTIME_R -DHAVE_LOCALE -DHAVE_USELOCALE -DHAVE_STRTOF_L -D_GNU_SOURCE $EXTRA"
 [ "$(uname)" = Darwin ] && DEF="$DEF -DHAVE_XLOCALE -DHAVE_STRLCPY"
 CC=${CC:-clang}; CXX=${CXX:-clang++}
-for f in Core/units/*.c Core/bridge/EmuCore.c Core/bridge/EmuNet.c Core/dsunits/* Core/bridge/DSCore.cpp; do
+for f in Core/units/*.c Core/bridge/EmuCore.c Core/bridge/EmuNet.c Core/bridge/EmuWire.c Core/monocypher/monocypher.c Core/dsunits/* Core/bridge/DSCore.cpp; do
   o="$B/o/$(basename "$f").o"; [ "$o" -nt "$f" ] && continue
   case $f in
     *.cpp) echo "$CXX -std=c++17 -O3 -w $EXTRA -ICore/melonds -ICore/melonds/teakra/include -ICore/melonds/teakra/src -ICore/bridge -c $f -o $o";;

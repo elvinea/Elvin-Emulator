@@ -254,6 +254,28 @@ F(jint, netSide)(JNIEnv* v, jclass c, jlong n) { return emu_net_side(N(n)); }
 F(jbyteArray, netSave)(JNIEnv* v, jclass c, jlong n) { size_t k; void* p = emu_net_save(N(n), &k); return give(v, p, k); }
 F(void, netFinish)(JNIEnv* v, jclass c, jlong n) { emu_net_finish(N(n)); }
 F(void, netClose)(JNIEnv* v, jclass c, jlong n) { emu_net_close(N(n)); }
+#define W(h) ((EmuWire*) (intptr_t) (h))
+F(jlong, wireOpen)(JNIEnv* v, jclass c, jbyteArray invite, jbyteArray gateway, jint sys, jbyteArray name) {
+	size_t n;
+	char *i = invite ? copy(v, invite, &n) : NULL, *g = copy(v, gateway, &n), *m = copy(v, name, &n);
+	EmuWire* w = emu_wire_open(i, g, sys, m);
+	free(i); free(g); free(m);
+	return (intptr_t) w;
+}
+F(jint, wireStatus)(JNIEnv* v, jclass c, jlong w) { return emu_wire_status(W(w)); }
+F(jint, wireDoors)(JNIEnv* v, jclass c, jlong w) { return emu_wire_doors(W(w)); }
+F(jbyteArray, wireCode)(JNIEnv* v, jclass c, jlong w) { char s[700]; int n = emu_wire_code(W(w), s, sizeof s); return n > 0 ? bytes(v, s, n) : NULL; }
+F(jint, wireReply)(JNIEnv* v, jclass c, jlong w, jbyteArray t) { size_t n; char* s = copy(v, t, &n); int r = emu_wire_reply(W(w), s); free(s); return r; }
+F(void, wireWake)(JNIEnv* v, jclass c, jlong w) { emu_wire_wake(W(w)); }
+F(void, wireRun)(JNIEnv* v, jclass c, jlong w, jlong n) { emu_wire_run(W(w), N(n)); }
+F(void, wireClose)(JNIEnv* v, jclass c, jlong w) { emu_wire_close(W(w)); }
+// What kind of code it is, the console, then the name
+F(jbyteArray, wireRead)(JNIEnv* v, jclass c, jbyteArray t) {
+	size_t n; char* s = copy(v, t, &n); int sys = 0; char o[42];
+	o[0] = emu_wire_read(s, &sys, o + 2, 40); o[1] = sys;
+	free(s);
+	return o[0] ? bytes(v, o, 2 + strlen(o + 2)) : NULL;
+}
 F(void, dsIdentity)(JNIEnv* v, jclass c, jint id) { emu_ds_identity(id); }
 F(void, dsUnlink)(JNIEnv* v, jclass c, jlong h) { emu_ds_link(E(h), NULL, NULL); }
 

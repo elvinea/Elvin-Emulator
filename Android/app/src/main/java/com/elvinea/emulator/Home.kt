@@ -53,7 +53,8 @@ sealed interface Page {
     class Files(val repo: SavedRepo) : Page
     class Play(val game: Game, val rom: Rom, val from: Slot?, val link: Cable = Cable.None) : Page
     class One(val game: Game) : Page
-    class LinkUp(val game: Game, val rom: Rom) : Page
+    class LinkUp(val game: Game, val rom: Rom, val invite: String? = null) : Page
+    class Join(val code: String, val note: FarWire.Note) : Page
     class Cheats(val list: CheatList) : Page
 }
 /** What a game's linked to, if anything. */
@@ -62,6 +63,19 @@ sealed interface Cable { data object None : Cable; class Pair(val game: Game, va
 @Composable
 fun Home() {
     var page by remember { mutableStateOf<Page>(Page.Shelf) }
+    val act = LocalContext.current as? MainActivity
+    var note by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(act?.incoming) {
+        val t = act?.incoming ?: return@LaunchedEffect
+        act.incoming = null
+        val n = FarWire.read(t); val who = n?.name?.ifEmpty { null } ?: "Someone"
+        if (n == null) note = "That link isn't one this app knows. Ask them to send a new one."
+        else if (n.reply) { val s = LinkSession.inviting; if (s == null) note = "That link is a reply to an invite that's closed. Tap Host online again and send a new one." else if (!s.reply(t)) note = s.trouble }
+        else if (page is Page.Play) note = "$who wants to link up. Leave the game you're in, then tap their link again."
+        else if (LinkSession.inviting != null) note = "You're hosting at the moment. Cancel that first, then tap their link again."
+        else page = Page.Join(t, n)
+    }
+    note?.let { Note(it) { note = null } }
     when (val p = page) {
         Page.Shelf -> Shelf { page = it }
         Page.Repos -> Repos({ page = Page.Shelf }) { page = Page.Files(it) }
@@ -71,7 +85,8 @@ fun Home() {
         is Page.Play -> key(p) { Player(p) { page = Page.One(p.game) } }
         is Page.Cheats -> CheatPages(p.list) { page = Page.One(p.list.game) }
         is Page.One -> key(p) { GamePage(p.game, { page = Page.Shelf }) { page = it } }
-        is Page.LinkUp -> LinkPage(p.game, p.rom, { page = Page.One(p.game) }) { page = it }
+        is Page.Join -> key(p) { JoinPage(p, { page = Page.Shelf }) { page = it } }
+        is Page.LinkUp -> LinkPage(p.game, p.rom, p.invite, { page = Page.One(p.game) }) { page = it }
     }
 }
 

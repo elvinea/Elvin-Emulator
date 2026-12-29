@@ -225,7 +225,7 @@ private fun Big(icon: ImageVector, tint: Color, title: String, under: String, m:
 
 /** Choosing who to link with: another game on this phone, or another phone. */
 @Composable
-fun LinkPage(g: Game, rom: Rom, back: () -> Unit, go: (Page) -> Unit) {
+fun LinkPage(g: Game, rom: Rom, invite: String?, back: () -> Unit, go: (Page) -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope(); val prefs = Prefs.of(c)
     val s = remember { LinkSession(c.applicationContext, g, rom, kotlinx.coroutines.MainScope()) }
     var started by remember { mutableStateOf(false) }
@@ -237,12 +237,49 @@ fun LinkPage(g: Game, rom: Rom, back: () -> Unit, go: (Page) -> Unit) {
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> blue = r.values.all { it }; prefs.edit().putBoolean("linkBlue", blue).apply(); if (!blue) note = "Without that permission, linking works over Wi-Fi only." }
     s.onReady = { started = true; go(Page.Play(g, rom, g.auto, Cable.Phone(s))) }
     DisposableEffect(Unit) { onDispose { if (!started) s.finish(null) } }
+    LaunchedEffect(Unit) { if (invite != null) s.joinInvite(invite) }
+    // Going off to WhatsApp and back shouldn't lose the line
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current; val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(owner) {
+        var been = false
+        val w = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) been = true; if (e == androidx.lifecycle.Lifecycle.Event.ON_START && been) { been = false; s.wake() } }
+        owner.lifecycle.addObserver(w); onDispose { owner.lifecycle.removeObserver(w); view.keepScreenOn = false }
+    }
+    fun send(l: String, text: String) = c.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "$text $l"), null))
+    val board = c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    fun copyLink(l: String) = board.setPrimaryClip(android.content.ClipData.newPlainText("Link", l))
+    fun pasted() = board.primaryClip?.let { if (it.itemCount > 0) it.getItemAt(0).coerceToText(c).toString() else "" } ?: ""
     val p = s.phase
+    view.keepScreenOn = p == LinkSession.Phase.Inviting || p is LinkSession.Phase.Calling
     Titled("Link up", { if (p == LinkSession.Phase.Idle || p is LinkSession.Phase.Ended) back() else s.finish(null) }) { inset ->
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = inset) {
             s.trouble?.let { item { Card2(it, true) } }
             when (p) {
-                is LinkSession.Phase.Calling -> item { Busy("Connecting to ${p.name}…") }
+                is LinkSession.Phase.Calling -> item {
+                    Busy("Connecting to ${p.name}…")
+                    val l = s.link
+                    if (s.slow && l != null) {
+                        Heading("Not through yet")
+                        Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { Button({ send(l, "Tap this so our phones can connect.") }) { Text("Send a link back") }; TextButton({ copyLink(l) }) { Text("Copy the link") } }
+                        Hint("Their router needs to know you're coming. Send this link back to ${p.name}, then keep this screen open. They need Game Shelf open too. If it still won't connect, swap round so you host.")
+                    }
+                }
+                LinkSession.Phase.Inviting -> item {
+                    val l = s.link
+                    if (l == null) Busy("Getting your link ready") else {
+                        Row(Modifier.padding(16.dp, 16.dp, 16.dp, 0.dp), Arrangement.spacedBy(8.dp)) { Button({ send(l, "Link up with me on Game Shelf.") }) { Text("Send the link") }; TextButton({ copyLink(l) }) { Text("Copy the link") } }
+                        Busy(if (s.replied) "Got their reply. Connecting…" else "Waiting for them to tap it")
+                        Hint(when {
+                            s.doors and FarWire.ONLINE == 0 -> "This phone doesn't seem to be on the internet, so only someone on your own network could join."
+                            s.doors and FarWire.DOOR != 0 -> "Your router will let them in, so one tap should be enough. The link works once, and stops working when you leave this screen."
+                            s.doors and (FarWire.STRICT or FarWire.SHARED) != 0 -> "This looks like mobile data or a strict network, which often blocks hosting. If it doesn't connect, try home Wi-Fi, or ask them to host. The link works once."
+                            else -> "The link works once, and stops working when you leave this screen. They may need to send you one back."
+                        })
+                        Heading("If they send a link back")
+                        Button({ s.reply(pasted()) }, Modifier.padding(16.dp, 4.dp)) { Text("Paste their reply") }
+                        Hint("Some routers need this. Tap the link they send, or copy it and paste it here. Keep this screen open until you're connected.")
+                    }
+                }
                 is LinkSession.Phase.Starting -> item { Busy("Getting ready with ${p.name}…"); Hint("The first time can take a moment while the phones check they have the same games.") }
                 LinkSession.Phase.Running -> item { Busy("Starting…") }
                 is LinkSession.Phase.Asked -> item { Card2("${p.name} wants to link, playing ${p.title}.", false); Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { Button({ s.accept() }) { Text("Link up") }; TextButton({ s.refuse() }) { Text("Not now") } } }
@@ -269,6 +306,11 @@ fun LinkPage(g: Game, rom: Rom, back: () -> Unit, go: (Page) -> Unit) {
                         if (LinkSession.blueWorks) Switched("Use Bluetooth too", blue) { if (it) allow.launch(LinkSession.bluePermissions) else { blue = false; prefs.edit().putBoolean("linkBlue", false).apply() } }
                         Hint(if (rom.isDs) "DS wireless is an experiment. It needs good Wi-Fi, and some games may not connect or may drop out. One of you hosts, the other joins, then use the game's own wireless menu."
                             else "One of you hosts, the other joins. Use the same Wi-Fi, or one phone's hotspot. Bluetooth is slower, so it's best for trading. You both need a copy of both games, and you both carry on from where you left off.")
+                        if (!rom.isDs) {
+                            Heading("Over the internet")
+                            Row(Modifier.padding(16.dp, 4.dp), Arrangement.spacedBy(10.dp)) { Button({ s.startInviting() }, Modifier.weight(1f)) { Text("Host online") }; Button({ s.joinInvite(pasted()) }, Modifier.weight(1f)) { Text("Paste a link") } }
+                            Hint("For a friend somewhere else. You send them a link, they tap it, and your phones connect straight to each other. Home Wi-Fi works best for whoever hosts. If you're joining, tap their link, or copy it and paste it here.")
+                        }
                         if (!rom.isDs) { Heading("With another game on this phone"); Hint(if (others.isEmpty()) "There's no other ${if (rom.system == "GBA") "GBA" else "Game Boy"} game on this phone to link with." else "Both games show at once, so you can trade with yourself. Tap a picture to pick which one the buttons work.") }
                     }
                     if (!rom.isDs) items(others, key = { it.file }) { o ->
@@ -282,3 +324,23 @@ fun LinkPage(g: Game, rom: Rom, back: () -> Unit, go: (Page) -> Unit) {
 }
 @Composable
 private fun Busy(t: String) = Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp); Text(t, Modifier.padding(start = 14.dp)) }
+
+/** Someone's invite: which of your games do you want to link with? */
+@Composable
+fun JoinPage(p: Page.Join, back: () -> Unit, go: (Page) -> Unit) {
+    val scope = rememberCoroutineScope(); val who = p.note.name.ifEmpty { "Someone" }
+    var note by remember { mutableStateOf<String?>(null) }
+    val games = remember { Game.all().filter { val s = Game.system(it); if (p.note.system == "GB") s == "GB" || s == "GBC" else s == p.note.system } }
+    Titled("Link up with $who", back) { inset ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = inset) {
+            item {
+                Heading("Which game are you playing?")
+                Hint(if (games.isEmpty()) "There's no ${if (p.note.system == "GBA") "GBA" else "Game Boy"} game on this phone to link with." else "$who wants to link up. You both need a copy of both games, and you both carry on from where you left off.")
+            }
+            items(games, key = { it.file }) { g ->
+                ListItem({ Text(g.title) }, Modifier.clickable { scope.launch(Dispatchers.Main.immediate) { withContext(Dispatchers.IO) { runCatching { Rom.load(g) } }.onSuccess { go(Page.LinkUp(g, it, p.code)) }.onFailure { note = (it as? Problem)?.message ?: "This game couldn't be opened." } } }, trailingContent = { Text(Game.system(g)) })
+            }
+        }
+    }
+    note?.let { Note(it) { note = null } }
+}

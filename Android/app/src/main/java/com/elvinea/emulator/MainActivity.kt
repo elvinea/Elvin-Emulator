@@ -31,6 +31,8 @@ interface PadListener { val isDs: Boolean; val fourWay: Boolean; fun keys(k: Int
 class MainActivity : ComponentActivity() {
     var padListener: PadListener? = null
     var padSeen by mutableStateOf(false)
+    /** A link that opened the app, until something's done about it. */
+    var incoming by mutableStateOf<String?>(null)
     private var buttons = 0
     private var stick = 0
 
@@ -39,8 +41,12 @@ class MainActivity : ComponentActivity() {
         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         Folders.make(this)
         if (intent.getBooleanExtra("demo", false)) Demo.seed(this)
+        if (b == null) take(intent)
         setContent { AppTheme { Surface { Home() } } }
     }
+
+    override fun onNewIntent(i: android.content.Intent) { super.onNewIntent(i); take(i) }
+    private fun take(i: android.content.Intent?) { i?.data?.let { if (it.scheme == "gameshelf") incoming = it.toString() } }
 
     private fun fromPad(e: android.view.InputEvent) = e.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD || e.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {

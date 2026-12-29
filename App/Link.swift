@@ -2,6 +2,7 @@ import CoreBluetooth
 import EmuCore
 import Network
 import SwiftUI
+import UIKit
 
 /// The engine's side of a conversation with another phone. Safe to call after it's closed.
 final class NetBox {
@@ -117,11 +118,40 @@ final class BlueWire: Wire {
     func stop() { over = true }
 }
 
+/// Over the internet, straight from phone to phone.
+final class FarWire: Wire {
+    private let lock = NSLock()
+    private var w: OpaquePointer?
+    /// nil `invite` to host. Fails if the invite makes no sense.
+    init?(invite: String?, gateway: String, system: Int32, name: String) {
+        guard let p = emu_wire_open(invite, gateway, system, name) else { return nil }
+        w = p
+    }
+    private func use<T>(_ d: T, _ f: (OpaquePointer) -> T) -> T { lock.lock(); defer { lock.unlock() }; return w.map(f) ?? d }
+    var connected: Bool { use(false) { emu_wire_status($0) == Int32(EMU_WIRE_CONNECTED) } }
+    var doors: Int { use(0) { Int(emu_wire_doors($0)) } }
+    /// What to send to the other person, once it's ready.
+    var code: String? { use(nil) { var b = [CChar](repeating: 0, count: 700); return emu_wire_code($0, &b, 700) > 0 ? String(cString: b) : nil } }
+    func reply(_ t: String) -> Int { use(0) { Int(emu_wire_reply($0, t)) } }
+    func wake() { use(()) { emu_wire_wake($0) } }
+    func run(_ box: NetBox) { use(()) { w in box.use { emu_wire_run(w, $0) } } }
+    /// Waits for the line to close, and the router's door with it, so not for the main thread.
+    func stop() { lock.lock(); let p = w; w = nil; lock.unlock(); emu_wire_close(p) }
+
+    struct Note { let reply: Bool, system: String, name: String }
+    static func read(_ t: String) -> Note? {
+        var sys: Int32 = 0, n = [CChar](repeating: 0, count: 40)
+        let k = emu_wire_read(t, &sys, &n, 40)
+        return k == 0 ? nil : Note(reply: k == 2, system: sys == 2 ? "GBA" : sys == 1 ? "GB" : "NDS", name: String(cString: n))
+    }
+    static func link(_ code: String) -> String { "https://elvinea.github.io/Elvin-Emulator/join.html#" + code }
+}
+
 /// Finding the other phone, agreeing to link, and swapping what each needs.
 @MainActor
 final class LinkSession: ObservableObject {
     struct Peer: Identifiable, Hashable { let id: String, name: String, blue: Bool }
-    enum Phase: Equatable { case idle, hosting, looking, calling(String), asked(String, String), starting(String), running, ended(String) }
+    enum Phase: Equatable { case idle, hosting, inviting, looking, calling(String), asked(String, String), starting(String), running, ended(String) }
 
     static let service = "_gameshelf._tcp", port: UInt16 = 47815
     static let blueService = CBUUID(string: "7A1C0E52-3D7B-4B0A-9C55-6E6F5D1B2A10"), bluePSM = CBUUID(string: "7A1C0E52-3D7B-4B0A-9C55-6E6F5D1B2A11")
@@ -134,6 +164,11 @@ final class LinkSession: ObservableObject {
     @Published private(set) var peers: [Peer] = []
     @Published private(set) var address: String?
     @Published private(set) var trouble: String?
+    /// Over the internet: the link to send, how good the way in looks, and whether the other phone's taking a while.
+    @Published private(set) var link: String?
+    @Published private(set) var doors = 0
+    @Published private(set) var slow = false
+    @Published private(set) var replied = false
     /// Set when the player's own game should start.
     @Published var ready = false
 
@@ -146,7 +181,14 @@ final class LinkSession: ObservableObject {
     private var ends: [String: NWEndpoint] = [:]
     private var blue: Blue?
     private var timer: Timer?
-    private var theirs: Data?
+    private var far: FarWire?
+    private var farTimer: Timer?
+    private var farSince = Date()
+    private var network: NWPathMonitor?
+    private var spare = UIBackgroundTaskIdentifier.invalid
+    private var watching: [NSObjectProtocol] = []
+    /// The one waiting for a reply link, if any.
+    private(set) static weak var inviting: LinkSession?
     private var isDS: Bool { rom.isDS }
 
     init(game: Game, rom: Rom) { self.game = game; self.rom = rom }
@@ -218,6 +260,62 @@ final class LinkSession: ObservableObject {
         phase = .calling(h)
         met(NetWire(NWConnection(host: NWEndpoint.Host(h), port: p, using: NetWire.options)), stray: {})
     }
+    // MARK: over the internet
+
+    func startInviting() { stopLooking(); host = true; trouble = nil; phase = .inviting; LinkSession.inviting = self; reach(nil) }
+    func join(invite: String) {
+        guard let n = FarWire.read(invite) else { trouble = "There's no invite in that. Copy the whole link they sent."; return }
+        guard !n.reply else { trouble = "That's a reply, not an invite. Ask them to tap Host online and send you the link."; return }
+        guard n.system == (isDS ? "NDS" : rom.system == "GBA" ? "GBA" : "GB") else { trouble = "\(n.name.isEmpty ? "They" : n.name)'s game is for a different console, so the two can't link. Pick another game."; return }
+        stopLooking(); host = false; trouble = nil; phase = .calling(n.name.isEmpty ? "the other phone" : n.name); reach(invite)
+    }
+    private func reach(_ invite: String?) {
+        link = nil; doors = 0; slow = false; replied = false; farSince = Date()
+        let m = NWPathMonitor()
+        network = m
+        // The router's address, so the app can ask it to let the other phone in
+        m.pathUpdateHandler = { [weak self] p in
+            let gate = p.gateways.lazy.compactMap { e -> String? in if case .hostPort(.ipv4(let a), _) = e { return "\(a)".components(separatedBy: "%")[0] }; return nil }.first ?? ""
+            Task { @MainActor in
+                guard let self, self.network === m else { return }
+                if self.far != nil { self.far?.wake(); return }
+                guard let f = FarWire(invite: invite, gateway: gate, system: self.isDS ? 3 : self.rom.system == "GBA" ? 2 : 1, name: self.name) else { self.finish("That invite couldn't be read. Ask for a new one."); return }
+                self.far = f; self.farSince = Date()
+            }
+        }
+        m.start(queue: .main)
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.lookFar() } }
+        RunLoop.main.add(t, forMode: .common)
+        farTimer = t
+        UIApplication.shared.isIdleTimerDisabled = true
+        // Going off to WhatsApp and back shouldn't lose the line
+        watching = [
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.hang() } },
+            NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.far?.wake(); self?.letGo() } },
+        ]
+    }
+    private func hang() { guard spare == .invalid else { return }; spare = UIApplication.shared.beginBackgroundTask { [weak self] in MainActor.assumeIsolated { self?.letGo() } } }
+    private func letGo() { if spare != .invalid { UIApplication.shared.endBackgroundTask(spare); spare = .invalid } }
+    private func lookFar() {
+        guard let f = far, box == nil else { return }
+        if f.connected { farTimer?.invalidate(); farTimer = nil; met(f, stray: {}); return }
+        let l = f.code.map(FarWire.link), d = f.doors, late = Date().timeIntervalSince(farSince)
+        if l != link { link = l }
+        if d != doors { doors = d }
+        if late > 8, !slow { slow = true }
+        if late > 1800 { finish("Nobody joined, so the invite was closed.") }
+    }
+    /// The link the other person sent back. Says what's wrong with it, if anything.
+    @discardableResult func reply(_ t: String) -> Bool {
+        guard case .inviting = phase, let f = far else { return false }
+        switch f.reply(t) {
+        case 1: replied = true; trouble = nil; return true
+        case 2: trouble = "That reply is for an older invite. Send them this one."
+        default: trouble = FarWire.read(t) == nil ? "There's no reply in that. Copy the whole link they sent back." : "That's an invite, not a reply."
+        }
+        return false
+    }
+
     private var name: String { LinkSession.myName.trimmingCharacters(in: .whitespaces).isEmpty ? "Player" : LinkSession.myName.trimmingCharacters(in: .whitespaces) }
 
     // MARK: agreeing
@@ -239,7 +337,7 @@ final class LinkSession: ObservableObject {
         if s == EMU_NET_ENDED { finish(LinkSession.why(b.reason, b.peer(0), b.peer(1))); return }
         if s == EMU_NET_MET {
             switch phase {
-            case .hosting: phase = .asked(b.peer(0), b.peer(1))
+            case .hosting, .inviting: phase = .asked(b.peer(0), b.peer(1))
             case .calling: accept()
             default: break
             }
@@ -268,15 +366,21 @@ final class LinkSession: ObservableObject {
     /// Back to the start. `why` is shown to the player.
     func finish(_ why: String?) {
         timer?.invalidate(); timer = nil
-        stopFinding()
         let b = box, w = wire
+        if b != nil { far = nil; watching.forEach(NotificationCenter.default.removeObserver); watching = []; letGo() }
         box = nil; wire = nil; ready = false
+        stopFinding()
         b?.use { emu_net_leave($0, Int32(EMU_NET_OK)) }
         // Give the goodbye a moment to leave
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.7) { w?.stop(); b?.close() }
         phase = why.map { .ended($0) } ?? .idle
     }
-    private func stopFinding() { listener?.cancel(); listener = nil; browser?.cancel(); browser = nil; blue?.stopFinding(); if box == nil { blue = nil } ; peers = []; ends = [:]; address = nil }
+    private func stopFinding() {
+        network?.cancel(); network = nil; farTimer?.invalidate(); farTimer = nil; link = nil; slow = false; replied = false
+        if LinkSession.inviting === self { LinkSession.inviting = nil }
+        if let f = far, box == nil { DispatchQueue.global().async { f.stop() } }   // it never became a conversation
+        if box == nil { far = nil; watching.forEach(NotificationCenter.default.removeObserver); watching = []; letGo(); UIApplication.shared.isIdleTimerDisabled = false }
+        listener?.cancel(); listener = nil; browser?.cancel(); browser = nil; blue?.stopFinding(); if box == nil { blue = nil } ; peers = []; ends = [:]; address = nil }
     private func stopLooking() { if box != nil { finish(nil) } else { stopFinding() } }
 
     static func why(_ r: Int, _ who: String, _ title: String) -> String {

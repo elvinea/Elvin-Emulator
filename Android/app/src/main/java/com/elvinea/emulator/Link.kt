@@ -44,9 +44,34 @@ class NetBox(private var n: Long) {
     fun peer(what: Int) = use { String(Native.netPeer(it, what)) } ?: ""
 }
 
-/** Carries bytes between this phone and the other one, over anything with streams. */
-class Wire(private val pipe: Closeable, private val input: () -> InputStream, private val output: () -> OutputStream) {
-    fun run(box: NetBox, open: () -> Unit = {}) {
+/** Carries bytes between this phone and the other one. */
+interface Wire { fun run(box: NetBox, open: () -> Unit = {}); fun stop() }
+
+/** Over the internet, straight from phone to phone. */
+class FarWire private constructor(private var w: Long) : Wire {
+    class Note(val reply: Boolean, val system: String, val name: String)
+    companion object {
+        const val ONLINE = 1; const val DOOR = 2; const val STRICT = 4; const val SHARED = 8
+        /** No [invite] to host. Null if the invite makes no sense. */
+        fun open(invite: String?, gateway: String, sys: Int, name: String): FarWire? = Native.wireOpen(invite?.toByteArray(), gateway.toByteArray(), sys, name.toByteArray()).let { if (it == 0L) null else FarWire(it) }
+        fun read(t: String): Note? = Native.wireRead(t.toByteArray())?.let { Note(it[0].toInt() == 2, when (it[1].toInt()) { 1 -> "GB"; 2 -> "GBA"; else -> "NDS" }, String(it, 2, it.size - 2)) }
+        fun link(code: String) = "https://elvinea.github.io/Elvin-Emulator/join.html#$code"
+    }
+    @Synchronized private fun <T> use(d: T, f: (Long) -> T): T = if (w == 0L) d else f(w)
+    val connected get() = use(false) { Native.wireStatus(it) == 2 }
+    val doors get() = use(0) { Native.wireDoors(it) }
+    /** What to send to the other person, once it's ready. */
+    val code get() = use<String?>(null) { Native.wireCode(it)?.let { b -> String(b) } }
+    fun reply(t: String) = use(0) { Native.wireReply(it, t.toByteArray()) }
+    fun wake() = use(Unit) { Native.wireWake(it) }
+    override fun run(box: NetBox, open: () -> Unit) = use(Unit) { h -> box.use { Native.wireRun(h, it) }; Unit }
+    /** Waits for the line to close, and the router's door with it, so not for the main thread. */
+    override fun stop() { val h = synchronized(this) { val x = w; w = 0; x }; if (h != 0L) Native.wireClose(h) }
+}
+
+/** Over anything with streams. */
+class StreamWire(private val pipe: Closeable, private val input: () -> InputStream, private val output: () -> OutputStream) : Wire {
+    override fun run(box: NetBox, open: () -> Unit) {
         thread(name = "link in", isDaemon = true) {
             try {
                 open()
@@ -64,14 +89,16 @@ class Wire(private val pipe: Closeable, private val input: () -> InputStream, pr
             box.use { Native.netDrop(it) }
         }
     }
-    fun stop() { try { pipe.close() } catch (e: IOException) {} }
+    override fun stop() { try { pipe.close() } catch (e: IOException) {} }
 }
 
 /** Finding the other phone, agreeing to link, and swapping what each needs. Use from the main thread. */
 class LinkSession(private val c: Context, val game: Game, val rom: Rom, private val scope: CoroutineScope) {
     class Peer(val id: String, val name: String, val blue: Boolean)
-    sealed interface Phase { data object Idle : Phase; data object Hosting : Phase; data object Looking : Phase; class Calling(val name: String) : Phase; class Asked(val name: String, val title: String) : Phase; class Starting(val name: String) : Phase; data object Running : Phase; class Ended(val why: String) : Phase }
+    sealed interface Phase { data object Idle : Phase; data object Hosting : Phase; data object Inviting : Phase; data object Looking : Phase; class Calling(val name: String) : Phase; class Asked(val name: String, val title: String) : Phase; class Starting(val name: String) : Phase; data object Running : Phase; class Ended(val why: String) : Phase }
     companion object {
+        /** The one waiting for a reply link, if any. */
+        var inviting: LinkSession? = null; private set
         const val SERVICE = "_gameshelf._tcp"; const val PORT = 47815
         val BLUE: UUID = UUID.fromString("7A1C0E52-3D7B-4B0A-9C55-6E6F5D1B2A10"); val PSM: UUID = UUID.fromString("7A1C0E52-3D7B-4B0A-9C55-6E6F5D1B2A11")
         val blueWorks get() = Build.VERSION.SDK_INT >= 31
@@ -100,6 +127,11 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
     val peers = mutableStateListOf<Peer>()
     var address by mutableStateOf<String?>(null); private set
     var trouble by mutableStateOf<String?>(null); private set
+    /** Over the internet: the link to send, how good the way in looks, and whether the other phone's taking a while. */
+    var link by mutableStateOf<String?>(null); private set
+    var doors by mutableStateOf(0); private set
+    var slow by mutableStateOf(false); private set
+    var replied by mutableStateOf(false); private set
     /** Told once, when the player's own game should start. */
     var onReady: () -> Unit = {}
     var box: NetBox? = null; private set
@@ -107,6 +139,8 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
     private var wire: Wire? = null
     private var server: ServerSocket? = null
     private var watch: Job? = null
+    private var far: FarWire? = null
+    private var farWatch: Job? = null
     private val nsd = c.getSystemService(Context.NSD_SERVICE) as NsdManager
     private var registered: NsdManager.RegistrationListener? = null
     private var browsing: NsdManager.DiscoveryListener? = null
@@ -147,10 +181,10 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
     private fun startBlue() {
         if (!blueWorks) { trouble = "Linking over Bluetooth needs Android 12 or newer."; return }
         blue = Blue(c, host, name, { id, n -> main.post { if (phase == Phase.Looking && peers.none { it.id == id }) peers += Peer(id, n, true) } },
-            { s -> main.post { if (box == null && (phase == Phase.Hosting || phase is Phase.Calling)) met(Wire(s, { s.inputStream }, { s.outputStream })) else runCatching { s.close() } } },
+            { s -> main.post { if (box == null && (phase == Phase.Hosting || phase is Phase.Calling)) met(StreamWire(s, { s.inputStream }, { s.outputStream })) else runCatching { s.close() } } },
             { t -> main.post { if (phase is Phase.Calling) finish(t) else trouble = t } }).also { it.start() }
     }
-    private fun net(s: Socket) = Wire(s, { s.getInputStream() }, { s.getOutputStream() }).also { runCatching { s.tcpNoDelay = true } }
+    private fun net(s: Socket) = StreamWire(s, { s.getInputStream() }, { s.getOutputStream() }).also { runCatching { s.tcpNoDelay = true } }
     fun join(p: Peer) {
         phase = Phase.Calling(p.name)
         if (p.blue) { blue?.connect(p.id); return }
@@ -169,6 +203,48 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
     }
     private fun call(a: InetSocketAddress) { val s = Socket(); met(net(s)) { s.connect(a, 8000); s.tcpNoDelay = true } }
 
+    // ---- over the internet ----
+    fun startInviting() { finish(null); host = true; trouble = null; phase = Phase.Inviting; inviting = this; reach(null) }
+    fun joinInvite(t: String) {
+        val n = FarWire.read(t)
+        if (n == null) { trouble = "There's no invite in that. Copy the whole link they sent."; return }
+        if (n.reply) { trouble = "That's a reply, not an invite. Ask them to tap Host online and send you the link."; return }
+        if (n.system != (if (rom.isDs) "NDS" else if (rom.system == "GBA") "GBA" else "GB")) { trouble = "${n.name.ifEmpty { "They" }}'s game is for a different console, so the two can't link. Pick another game."; return }
+        finish(null); host = false; trouble = null; phase = Phase.Calling(n.name.ifEmpty { "the other phone" }); reach(t)
+    }
+    private fun reach(invite: String?) {
+        link = null; doors = 0; slow = false; replied = false
+        // The router's address, so the app can ask it to let the other phone in
+        val gate = runCatching { val m = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager; m.getLinkProperties(m.activeNetwork)?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address && !it.gateway!!.isAnyLocalAddress }?.gateway?.hostAddress }.getOrNull() ?: ""
+        val f = FarWire.open(invite, gate, if (rom.isDs) 3 else if (rom.system == "GBA") 2 else 1, name) ?: return finish("That invite couldn't be read. Ask for a new one.")
+        far = f
+        farWatch = scope.launch(Dispatchers.Main) {
+            val t = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                delay(100)
+                if (far !== f || box != null) break
+                if (f.connected) { met(f); break }
+                link = f.code?.let(FarWire::link); doors = f.doors
+                val late = android.os.SystemClock.elapsedRealtime() - t
+                if (late > 8000) slow = true
+                if (late > 1800_000) { finish("Nobody joined, so the invite was closed."); break }
+            }
+        }
+    }
+    /** The app's back at the front: check the line's still there. */
+    fun wake() { far?.wake() }
+    /** The link the other person sent back. Says what's wrong with it in [trouble], if anything. */
+    fun reply(t: String): Boolean {
+        val f = far
+        if (phase != Phase.Inviting || f == null) return false
+        when (f.reply(t)) {
+            1 -> { replied = true; trouble = null; return true }
+            2 -> trouble = "That reply is for an older invite. Send them this one."
+            else -> trouble = if (FarWire.read(t) == null) "There's no reply in that. Copy the whole link they sent back." else "That's an invite, not a reply."
+        }
+        return false
+    }
+
     // ---- agreeing ----
     private fun met(w: Wire, open: () -> Unit = {}) {
         val b = NetBox(Native.netNew(host, name.toByteArray(), if (rom.isDs) 3 else if (rom.system == "GBA") 2 else 1, (rom.info["sha1"] ?: "").toByteArray(), game.title.toByteArray()))
@@ -180,7 +256,7 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
                 if (box !== b) break
                 val s = b.status
                 if (s == NetStatus.ENDED) { finish(why(b.reason, b.peer(0))); break }
-                if (s == NetStatus.MET) { if (phase == Phase.Hosting) phase = Phase.Asked(b.peer(0), b.peer(1)) else if (phase is Phase.Calling) { accept(); if (rom.isDs) break } }
+                if (s == NetStatus.MET) { if (phase == Phase.Hosting || phase == Phase.Inviting) phase = Phase.Asked(b.peer(0), b.peer(1)) else if (phase is Phase.Calling) { accept(); if (rom.isDs) break } }
                 if (s == NetStatus.RUNNING) { stopFinding(); phase = Phase.Running; onReady(); break }
                 delay(20)
             }
@@ -206,6 +282,8 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
     /** Back to the start. [why] is shown to the player. */
     fun finish(why: String?) {
         watch?.cancel(); watch = null
+        farWatch?.cancel(); farWatch = null
+        far?.let { f -> if (box == null) thread(isDaemon = true) { f.stop() } }; far = null   // it never became a conversation
         stopFinding()
         val b = box; val w = wire
         box = null; wire = null
@@ -214,6 +292,8 @@ class LinkSession(private val c: Context, val game: Game, val rom: Rom, private 
         phase = if (why == null) Phase.Idle else Phase.Ended(why)
     }
     private fun stopFinding() {
+        if (inviting === this) inviting = null
+        link = null; slow = false; replied = false
         runCatching { server?.close() }; server = null
         registered?.let { l -> runCatching { nsd.unregisterService(l) } }; registered = null
         browsing?.let { l -> runCatching { nsd.stopServiceDiscovery(l) } }; browsing = null

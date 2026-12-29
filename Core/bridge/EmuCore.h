@@ -139,4 +139,29 @@ void* _Nullable emu_net_save(EmuNet* _Nonnull n, size_t* _Nonnull size);
 /// After it's over: lets a save that was under way finish, so a trade is never left half done. Then call emu_net_save.
 void emu_net_finish(EmuNet* _Nonnull n);
 void emu_net_close(EmuNet* _Nullable n);
+
+// ---- over the internet ----
+// A direct, encrypted line to a phone somewhere else, with no server. The host opens one with no invite, and gives its code to the
+// other person. They open theirs with it. If that isn't enough to get through, theirs gives a code to send back: emu_wire_reply.
+// Thread-safe. None of these wait, except emu_wire_close.
+typedef struct EmuWire EmuWire;
+enum { EMU_WIRE_PREPARING, EMU_WIRE_READY, EMU_WIRE_CONNECTED };
+/// ONLINE: found this phone's address. DOOR: the router let us open a way in. STRICT: this network gives a different way in to everyone, so
+/// hosting here only works if the other end is open. SHARED: the address is shared with other customers. SIX: has a newer kind of address too.
+enum { EMU_WIRE_ONLINE = 1, EMU_WIRE_DOOR = 2, EMU_WIRE_STRICT = 4, EMU_WIRE_SHARED = 8, EMU_WIRE_SIX = 16 };
+/// NULL `invite` to host. `gateway` is the router's address if known, or "". NULL if the invite makes no sense.
+EmuWire* _Nullable emu_wire_open(const char* _Nullable invite, const char* _Nonnull gateway, int system, const char* _Nonnull name);
+int emu_wire_status(EmuWire* _Nonnull w);
+int emu_wire_doors(EmuWire* _Nonnull w);
+/// The code to send to the other person. Returns its length, 0 while there isn't one yet. It changes if this phone changes network.
+int emu_wire_code(EmuWire* _Nonnull w, char* _Nonnull out, size_t max);
+/// For the host: what the other person sent back. 1 if it was for this invite, 2 if it was for another, 0 if it makes no sense.
+int emu_wire_reply(EmuWire* _Nonnull w, const char* _Nonnull text);
+/// Call when the app comes back to the front.
+void emu_wire_wake(EmuWire* _Nonnull w);
+/// Once connected: carries a conversation. Close the wire before the conversation.
+void emu_wire_run(EmuWire* _Nonnull w, EmuNet* _Nonnull n);
+void emu_wire_close(EmuWire* _Nullable w);
+/// Finds a code anywhere in some text. 0 there's none, 1 an invite, 2 a reply.
+int emu_wire_read(const char* _Nonnull text, int* _Nonnull system, char* _Nonnull name, size_t max);
 #endif

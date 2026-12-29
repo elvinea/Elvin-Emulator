@@ -34,7 +34,7 @@ struct LibraryView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data, .zip], allowsMultipleSelection: true) { r in
             if case .success(let u) = r { problem = library.add(u) }
         }
-        .onOpenURL { problem = library.add([$0]) }
+        .onOpenURL { u in problem = u.scheme == "gameshelf" ? Invites.open(u.absoluteString, library: library) : library.add([u]) }
         .alert("Couldn't do that", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
     }
 

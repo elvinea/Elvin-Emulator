@@ -35,6 +35,8 @@ struct PlayerView: View {
         self.launch = launch
         _cheats = StateObject(wrappedValue: CheatList(game: launch.game, rom: launch.rom))
     }
+    /// Whether a game's on the screen.
+    @MainActor static var playing = false
     private var session: LinkSession? { if case .phone(let s) = launch.link { return s }; return nil }
     private var isPair: Bool { if case .pair = launch.link { return true }; return false }
     private var linked: Bool { isPair || session != nil }
@@ -84,7 +86,7 @@ struct PlayerView: View {
                 else { GameMenu(game: launch.game, emulator: e, cheats: cheats, fast: $fast, close: { menu = false }, quit: quit) }
             }
         }
-        .alert("This game won't start", isPresented: $failed) { Button("Back to games") { session?.finish(nil); dismiss() } } message: { Text("The engine couldn't read it. Try copying the game again.") }
+        .alert("This game won't start", isPresented: $failed) { Button("Back to games") { PlayerView.playing = false; session?.finish(nil); dismiss() } } message: { Text("The engine couldn't read it. Try copying the game again.") }
         .alert("The link has ended", isPresented: Binding(get: { over != nil }, set: { if !$0 { over = nil } })) {
             Button("OK") { if launch.rom.isDS { over = nil } else { quit() } }
         } message: { Text((over ?? "") + (launch.rom.isDS ? " Your game carries on." : " Anything you saved in the game is safe.")) }
@@ -92,6 +94,7 @@ struct PlayerView: View {
 
     private func begin() {
         guard emulator == nil else { return }
+        PlayerView.playing = true
         let made: Emulator?
         switch launch.link {
         case .none: made = Emulator(game: launch.game, rom: launch.rom, cheats: cheats.text)
@@ -121,6 +124,7 @@ struct PlayerView: View {
     private func hold() { emulator?.pause(); touch = 0; pad = 0 }
     private func keep() { if let e = emulator, !linked || launch.rom.isDS { try? e.save(to: .auto(launch.game)) } }
     private func quit() {
+        PlayerView.playing = false
         hold(); keep()
         pads.stop()
         UIApplication.shared.isIdleTimerDisabled = false

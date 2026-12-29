@@ -162,6 +162,26 @@ final class UnitTests: XCTestCase {
         XCTAssertNotEqual(try Data(contentsOf: b.saveURL)[0], 0xFF); XCTAssertFalse(Vault.hasSave(a)); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
         for g in [a, b] { try? FileManager.default.removeItem(at: g.url) }
     }
+    /// An invite, end to end, on one machine.
+    @MainActor func testInvites() async throws {
+        let (a, ra) = try putLink("Far A.gba"), (b, rb) = try putLink("Far B.gba")
+        LinkSession.myName = "James"
+        let host = LinkSession(game: a, rom: ra), guest = LinkSession(game: b, rom: rb)
+        func until(_ s: Double, _ f: () -> Bool) async { let t = Date(); while !f(), Date().timeIntervalSince(t) < s { try? await Task.sleep(nanoseconds: 20_000_000) } }
+        host.startInviting(); await until(20) { host.link != nil }
+        let l = try XCTUnwrap(host.link); print("LINK invite \(l) doors \(host.doors)")
+        let n = try XCTUnwrap(FarWire.read("Hi! " + l)); XCTAssertEqual(n.name, "James"); XCTAssertEqual(n.system, "GBA"); XCTAssertFalse(n.reply); XCTAssertNil(FarWire.read("hello")); XCTAssertNotNil(URL(string: l))
+        XCTAssertFalse(host.reply("hello")); XCTAssertNotNil(host.trouble); XCTAssertFalse(host.reply(l)); guest.join(invite: "nothing"); XCTAssertNotNil(guest.trouble)
+        guest.join(invite: "Hi! " + l)
+        await until(20) { if case .asked = host.phase { return true }; return false }
+        guard case .asked = host.phase else { return XCTFail("never met: \(host.phase) \(guest.phase)") }
+        host.accept(); await until(15) { host.ready && guest.ready }; XCTAssertTrue(host.ready && guest.ready, "\(host.phase) \(guest.phase)")
+        let x = try XCTUnwrap(Emulator(game: a, net: host.box!)), y = try XCTUnwrap(Emulator(game: b, net: guest.box!))
+        var nx = 0, ny = 0, why: Int?; x.onFrame = { _ in nx += 1 }; y.onFrame = { _ in ny += 1 }; y.onLinkEnd = { why = $0 }
+        x.play(); y.play(); try await Task.sleep(nanoseconds: 3_000_000_000); XCTAssertGreaterThan(nx, 60); XCTAssertGreaterThan(ny, 60)
+        x.pause(); x.close(); host.finish(nil); await until(5) { why != nil }; XCTAssertEqual(why, EMU_NET_LEFT); y.pause(); y.close(); guest.finish(nil)
+        try await Task.sleep(nanoseconds: 1_500_000_000); for g in [a, b] { try? FileManager.default.removeItem(at: g.url) }
+    }
     /// Two whole sessions over a real network connection, on one machine.
     @MainActor func testTwoPhones() async throws {
         let (a, ra) = try putLink("Phone A.gba"), (b, rb) = try putLink("Phone B.gba")

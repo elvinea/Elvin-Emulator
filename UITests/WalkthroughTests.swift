@@ -42,6 +42,7 @@ final class WalkthroughTests: XCTestCase {
         tap(app.buttons["Restore"]); XCTAssertTrue(app.buttons["From a link"].waitForExistence(timeout: 5)); shot("14-restore"); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap(); if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap() }
         tap(app.buttons["link"]); XCTAssertTrue(app.buttons["Host"].waitForExistence(timeout: 8)); shot("15-link")
         tap(app.buttons["Host"]); shot("16-hosting"); tap(app.buttons["Cancel"].firstMatch); tap(app.buttons["Join"]); shot("17-joining"); tap(app.buttons["Cancel"].firstMatch)
+        tap(app.buttons["Host online"]); XCTAssertTrue(app.buttons["send-link"].waitForExistence(timeout: 20)); shot("17b-inviting"); tap(app.buttons["Cancel"].firstMatch)
         app.swipeUp(); tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hyrule Demo,'")).firstMatch)
         XCTAssertTrue(app.buttons["pad-swap"].waitForExistence(timeout: 12)); shot("18-two-games"); tap(app.buttons["pad-swap"]); shot("19-other-game")
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(1); shot("19b-two-sideways"); XCUIDevice.shared.orientation = .portrait; sleep(1)

@@ -26,6 +26,15 @@ Open a game, tap **Link up**, then pick another game on the same phone, or **Hos
 
 Saves are only written once both phones have got past them, and a save under way when the connection drops is played out on both.
 
+### Over the internet
+Tap **Host online** and send the link. Your friend taps it (or copies it, then **Link up**, **Join with a link**), picks their game, and the two phones connect straight to each other. There's no server. If a router gets in the way, the app gives them a link to send back.
+
+- Whoever hosts should be on home Wi-Fi. Mobile data at both ends usually can't connect.
+- The link holds your internet address and a one-time key, so only send it to the person you're playing with. It works once and stops when you leave the screen. Everything sent is encrypted.
+- To find its own address, the app asks Cloudflare's or Google's free public STUN service. It sends them nothing about you or your games.
+- Tapping a link needs GitHub Pages on for this repo (Settings, Pages, branch `main`, folder `/docs`). Without it, copy and paste works.
+- Cheats are off whenever two games are linked.
+
 ## Saves
 **Back up** on a game's page gives you its `.sav`, or a zip with its save states and cheats too. **Restore** takes either, from a file or a link, and keeps the old one so you can go back. **Settings** has one zip for everything.
 
@@ -44,6 +53,8 @@ A and B match. For GBA, X is also B and Y is Start. For DS, X and Y match and th
 | `Core/mgba` | mGBA source, unchanged and trimmed to what's needed (MPL 2.0) |
 | `Tests/engine/run.sh` | Engine checks, using a tiny original test program |
 | `Tests/ds/run.sh` | DS engine checks, using a tiny original DS program |
+| `Tests/link/routers.py` | Two phones behind pretend home routers and mobile networks (Linux only) |
+| `docs` | The page an invite link opens |
 | `Tests/link/run.sh` | Link cable, two-phone and DS wireless checks |
 | `Tests/cheats/run.sh` | Loads every bundled cheat into the engine |
 | `tools` | Rebuilds the cheat library |

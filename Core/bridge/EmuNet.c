@@ -20,7 +20,7 @@ struct EmuNet {
 	char sha[41], theirs[3][129];
 	Buf in, out;
 	size_t sent;
-	uint64_t heard, pinged;
+	uint64_t heard, pinged, tended;
 	double ping;
 	int pings;
 	bool paused, theyPaused;
@@ -206,6 +206,8 @@ void emu_net_leave(EmuNet* n, int reason) { pthread_mutex_lock(&n->m); bye(n, re
 static void tend(EmuNet* n) {
 	uint64_t t = ms();
 	if (n->over) return;
+	if (n->tended && t - n->tended > 3000) n->heard += t - n->tended;   // this phone was asleep, so silence proves nothing
+	n->tended = t;
 	bool settling = n->status != EMU_NET_RUNNING && n->status != EMU_NET_CALLING;
 	if (t - n->pinged >= (settling ? 100 : 1000)) { n->pinged = t; uint8_t b[8]; for (int i = 0; i < 8; ++i) b[i] = t >> (8 * i); say(n, PING, b, 8); }
 	if (t - n->heard > (n->theyPaused ? 60000 : 10000)) { n->told = true; end(n, EMU_NET_LOST); return; }

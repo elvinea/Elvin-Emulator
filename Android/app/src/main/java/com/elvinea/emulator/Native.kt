@@ -60,6 +60,15 @@ object Native {
     @JvmStatic external fun netSave(n: Long): ByteArray?
     @JvmStatic external fun netFinish(n: Long)
     @JvmStatic external fun netClose(n: Long)
+    @JvmStatic external fun wireOpen(invite: ByteArray?, gateway: ByteArray, sys: Int, name: ByteArray): Long
+    @JvmStatic external fun wireStatus(w: Long): Int
+    @JvmStatic external fun wireDoors(w: Long): Int
+    @JvmStatic external fun wireCode(w: Long): ByteArray?
+    @JvmStatic external fun wireReply(w: Long, text: ByteArray): Int
+    @JvmStatic external fun wireWake(w: Long)
+    @JvmStatic external fun wireRun(w: Long, n: Long)
+    @JvmStatic external fun wireClose(w: Long)
+    @JvmStatic external fun wireRead(text: ByteArray): ByteArray?
     @JvmStatic external fun dsIdentity(id: Int)
     @JvmStatic external fun dsUnlink(h: Long)
     @JvmStatic external fun soundStop()

@@ -210,6 +210,23 @@ class AppTest {
         assertFalse("only the host saved", Vault.hasSave(b)); assertTrue(a.auto.exists && b.auto.exists); SystemClock.sleep(1000); a.path.delete(); b.path.delete()
     }
 
+    /** An invite, end to end, on one phone. */
+    @Test fun invites() {
+        val a = putLink("Far A.gba"); val b = putLink("Far B.gba"); Prefs.of(c).edit().putString("linkName", "James").apply()
+        lateinit var host: LinkSession; lateinit var guest: LinkSession; val scope = kotlinx.coroutines.MainScope(); val ready = java.util.concurrent.CountDownLatch(2)
+        fun until(s: Int, f: () -> Boolean): Boolean { val t = SystemClock.uptimeMillis(); while (SystemClock.uptimeMillis() - t < s * 1000) { var ok = false; ins.runOnMainSync { ok = f() }; if (ok) return true; SystemClock.sleep(30) }; return false }
+        ins.runOnMainSync { host = LinkSession(c, a, Rom.load(a), scope); guest = LinkSession(c, b, Rom.load(b), scope); host.onReady = { ready.countDown() }; guest.onReady = { ready.countDown() }; host.startInviting() }
+        assertTrue("no link: ${host.phase}", until(20) { host.link != null }); println("INVITE ${host.link} doors ${host.doors}")
+        assertEquals("James", FarWire.read("Hi! ${host.link}")!!.name); assertEquals("GBA", FarWire.read(host.link!!)!!.system); assertNull(FarWire.read("hello"))
+        ins.runOnMainSync { assertFalse(host.reply("hello")); assertNotNull(host.trouble); assertFalse(host.reply(host.link!!)); guest.joinInvite("nothing here"); assertNotNull(guest.trouble); guest.joinInvite("Hi! ${host.link}") }
+        assertTrue("${host.phase} ${guest.phase}", until(20) { host.phase is LinkSession.Phase.Asked }); ins.runOnMainSync { host.accept() }; assertTrue(ready.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        val x = Emulator.open(c, a, Rom.load(a), host.box!!, false)!!; val y = Emulator.open(c, b, Rom.load(b), guest.box!!, false)!!
+        var nx = 0; var ny = 0; var why = -1; x.onFrame = { nx++ }; y.onFrame = { ny++ }; y.onLinkEnd = { why = it }
+        x.play(); y.play(); SystemClock.sleep(3000); assertTrue("$nx $ny", nx > 40 && ny > 40)
+        x.close(); ins.runOnMainSync { host.finish(null) }; assertTrue(until(5) { why >= 0 }); assertEquals(NetReason.LEFT, why); y.close(); ins.runOnMainSync { guest.finish(null) }
+        SystemClock.sleep(1500); a.path.delete(); b.path.delete()
+    }
+
     // ---- the screens ----
     private fun shot(n: String) {
         ui.waitForIdle(); SystemClock.sleep(900)
@@ -258,7 +275,7 @@ class AppTest {
         leave(s); shot("10-game-played"); assertTrue(Game("Kanto Demo.gba").auto.exists)
         ui.onNodeWithTag("slot-1").performClick(); await(hasText("Play from here")); shot("11-slot"); tap("Play from here"); await(hasTestTag("pad")); SystemClock.sleep(800); leave(s)
         tap("Back up"); await(hasText("The game's save (.sav)")); shot("12-back-up"); tap("Cancel"); tap("Restore"); await(hasText("From a link")); shot("13-restore"); tap("Cancel")
-        tap("Link up"); await(hasText("With another phone")); shot("14-link"); tap("Host"); await(hasText("Waiting for someone to join")); shot("15-hosting"); ui.onNodeWithContentDescription("Back").performClick()
+        tap("Link up"); await(hasText("With another phone")); shot("14-link"); tap("Host"); await(hasText("Waiting for someone to join")); shot("15-hosting"); ui.onNodeWithContentDescription("Back").performClick(); tap("Host online"); await(hasText("Send the link")); shot("15b-inviting"); ui.onNodeWithContentDescription("Back").performClick()
         tap("Join"); await(hasText("Can't see them?")); shot("16-joining"); ui.onNodeWithContentDescription("Back").performClick()
         await(hasText("Host")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Hyrule Demo")); tap("Hyrule Demo"); await(hasTestTag("pad")); SystemClock.sleep(1500); shot("17-two-games")
         touch(s, Key.SWAP); s.onActivity { assertEquals(1, pad(it).chosen) }; shot("18-other-game")
