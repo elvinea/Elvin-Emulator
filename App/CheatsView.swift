@@ -280,7 +280,7 @@ private struct WebCodes: View {
         problem = nil
         do {
             var r = URLRequest(url: u, timeoutInterval: 30)
-            r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) ElvinEmulator", forHTTPHeaderField: "User-Agent")
+            r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) GameShelf", forHTTPHeaderField: "User-Agent")
             let (d, resp) = try await URLSession.shared.data(for: r)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { problem = code == 404 ? "There's nothing at that link." : "That site wouldn't let the app read the page. Open it in your browser, copy the codes and use Paste instead."; return }

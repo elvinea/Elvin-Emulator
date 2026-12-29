@@ -64,6 +64,13 @@ struct Rom {
     }
 
     var isDS: Bool { system == "NDS" }
+    /// Pokemon only moves in four directions, so a slightly slanted push shouldn't count as two.
+    var fourWay: Bool {
+        if isDS { return (info["title"] as? String ?? "").uppercased().hasPrefix("POKEMON") }
+        let at = system == "GBA" ? 0xA0 : 0x134
+        guard data.count > at + 16 else { return false }
+        return String(decoding: data.subdata(in: (data.startIndex + at)..<(data.startIndex + at + 12)), as: UTF8.self).uppercased().hasPrefix("POKEMON")
+    }
 
     static func load(_ game: Game) throws -> Rom {
         var head = [UInt8](repeating: 0, count: 512)
@@ -127,6 +134,8 @@ struct Rom {
 @MainActor
 final class Library: ObservableObject {
     @Published private(set) var games: [Game] = []
+    /// GB, GBC, GBA or NDS for each game file.
+    @Published private(set) var systems: [String: String] = [:]
     /// Bumped whenever a picture on the shelf may have changed.
     @Published private(set) var version = 0
 
@@ -136,7 +145,36 @@ final class Library: ObservableObject {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: Folders.games.path)) ?? []
         games = names.filter { Game.isGame($0) && !$0.hasPrefix(".") }.map(Game.init(file:))
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        for g in games where systems[g.file] == nil { systems[g.file] = Library.system(g) }
         version += 1
+    }
+    func system(_ g: Game) -> String { systems[g.file] ?? "GBA" }
+    /// The last game played, for the "carry on" bar.
+    func latest(ds: Bool) -> Game? {
+        games.filter { (system($0) == "NDS") == ds }.compactMap { g in StateSlot.auto(g).date.map { (g, $0) } }.max { $0.1 < $1.1 }?.0
+    }
+    nonisolated static func system(_ g: Game) -> String {
+        var head = [UInt8](repeating: 0, count: 512)
+        switch emu_identify(g.url.path, &head) {
+        case 3: return "NDS"
+        case 1: return head[0x143] & 0x80 != 0 ? "GBC" : "GB"
+        case 2: return "GBA"
+        default: let e = (g.file as NSString).pathExtension.uppercased(); return e == "ZIP" ? "GBA" : e
+        }
+    }
+    /// Your copy of the game another phone is playing. Fingerprints are remembered, so only the first look is slow.
+    nonisolated static func find(sha1: String, like system: String) -> Rom? {
+        let same = system == "GBA" ? ["GBA"] : ["GB", "GBC"]
+        for f in ((try? FileManager.default.contentsOfDirectory(atPath: Folders.games.path)) ?? []).sorted() where Game.isGame(f) && !f.hasPrefix(".") {
+            let g = Game(file: f)
+            guard same.contains(Library.system(g)), let a = try? FileManager.default.attributesOfItem(atPath: g.url.path) else { continue }
+            let key = "print:\(f):\(a[.size] ?? 0):\((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+            if let known = UserDefaults.standard.string(forKey: key), known != sha1 { continue }
+            guard let r = try? Rom.load(g), let mine = r.info["sha1"] as? String else { continue }
+            UserDefaults.standard.set(mine, forKey: key)
+            if mine == sha1 { return r }
+        }
+        return nil
     }
 
     /// Copies games, saves and mGBA cheat files picked in the Files app. Returns a message if something was left out.

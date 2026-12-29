@@ -64,9 +64,20 @@ struct WebGame {
 
     /// Downloads to a file, checks it really is a game, and puts it with your others. Returns its file name.
     func add(_ text: String, progress: @escaping (Double) -> Void = { _ in }) async throws -> String {
+        let (tmp, suggested) = try await download(text, progress)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        return try await Task.detached { try WebGame.keep(tmp, suggested: suggested) }.value
+    }
+    /// A small file, such as a save.
+    func fetch(_ text: String) async throws -> (Data, String) {
+        let (tmp, name) = try await download(text, { _ in })
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        return (try Data(contentsOf: tmp), name ?? "")
+    }
+    private func download(_ text: String, _ progress: @escaping (Double) -> Void) async throws -> (URL, String?) {
         guard let u = WebGame.link(text) else { throw Problem.notALink }
         var r = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
-        r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) ElvinEmulator", forHTTPHeaderField: "User-Agent")
+        r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) GameShelf", forHTTPHeaderField: "User-Agent")
         let watch = Watcher(progress)
         let tmp: URL, resp: URLResponse
         do { (tmp, resp) = try await session.download(for: r, delegate: watch) } catch let e as URLError {
@@ -74,15 +85,16 @@ struct WebGame {
             if e.code == .cancelled { throw Problem.stopped }
             throw [.cannotWriteToFile, .cannotCreateFile].contains(e.code) ? Problem.full : Problem.offline
         } catch is CancellationError { throw Problem.stopped }
-        defer { try? FileManager.default.removeItem(at: tmp) }
+        var good = false
+        defer { if !good { try? FileManager.default.removeItem(at: tmp) } }
         switch (resp as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200: break
         case 404, 410: throw Problem.nothing
         case 401, 403, 429: throw Problem.refused
         case let c: throw Problem.http(c)
         }
-        let suggested = resp.suggestedFilename
-        return try await Task.detached { try WebGame.keep(tmp, suggested: suggested) }.value
+        good = true
+        return (tmp, resp.suggestedFilename)
     }
 
     static func keep(_ tmp: URL, suggested: String?) throws -> String {

@@ -5,7 +5,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "2.0.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
 targets:
@@ -57,7 +57,11 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Emulator
+        CFBundleDisplayName: Game Shelf
+        UIAppFonts: [ChakraPetch-Bold.ttf, ChakraPetch-SemiBold.ttf, ChakraPetch-Medium.ttf]
+        NSLocalNetworkUsageDescription: Finds the other phone when you link two games.
+        NSBonjourServices: [_gameshelf._tcp]
+        NSBluetoothAlwaysUsageDescription: Links two games between phones when there is no Wi-Fi.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}

@@ -6,7 +6,7 @@ struct ElvinEmulatorApp: App {
     init() { Demo.seedIfAsked() }
     var body: some Scene {
         WindowGroup {
-            LibraryView().environmentObject(library).tint(.accentColor)
+            LibraryView().environmentObject(library).tint(.accentColor).preferredColorScheme(.dark)
         }
     }
 }
@@ -32,6 +32,7 @@ enum Demo {
             r.replaceSubrange(0xAC..<0xB0, with: Array(code.utf8))
             try? r.write(to: Folders.games.appendingPathComponent(name + ".gba"))
         }
+        UserDefaults.standard.set(false, forKey: "shelfDS"); UserDefaults.standard.set("James", forKey: "linkName")
         if let u = Bundle.main.url(forResource: "testrom", withExtension: "nds"), var r = try? Data(contentsOf: u) {
             r.replaceSubrange(0x0C..<0x10, with: Array("CPUE".utf8))
             try? r.write(to: Folders.games.appendingPathComponent("Sinnoh Demo.nds"))

@@ -393,7 +393,7 @@ struct Side {
 	EmuLink* l;
 	int id;
 	int mode;            // the GBA serial mode this side has open, or -1
-	bool busy;
+	bool busy, hears;    // hears: the other side's data is coming, not just silence
 	uint64_t started;    // when the current transfer began, in this pair's shared time
 	uint64_t clock;      // shared time so far, and the engine's own 32-bit clock when it was last read
 	uint32_t last;
@@ -473,11 +473,12 @@ static void startNormal(struct Side* s, uint16_t value) {
 	bool wide = s->mode == SIO_NORMAL_32;
 	int32_t cycles = (value & 2 ? 8 : 64) * (wide ? 32 : 8);
 	uint64_t t = timeOf(s);
-	s->l->normal = wide ? *io(s, REG_SIODATA32_LO) | (uint32_t) *io(s, REG_SIODATA32_HI) << 16 : *io(s, REG_SIODATA8) & 0xFF;
+	if (!s->id) s->l->normal = wide ? *io(s, REG_SIODATA32_LO) | (uint32_t) *io(s, REG_SIODATA32_HI) << 16 : *io(s, REG_SIODATA8) & 0xFF;
 	for (int i = 0; i < 2; ++i) {
 		struct Side* x = &s->l->s[i];
-		if (x->mode != s->mode || (x != s && !(sio(x)->siocnt & 0x80))) continue;
+		if (x->mode != s->mode || (x != s && (s->id || !(sio(x)->siocnt & 0x80)))) continue;  // the cable only carries the first console's clock
 		x->busy = true;
+		x->hears = x != s;
 		x->started = t;
 		doneAt(x, t + cycles);
 	}
@@ -499,10 +500,9 @@ static uint16_t gbaWrite(struct GBASIODriver* d, uint32_t address, uint16_t valu
 		value = GBASIONormalClearSi(value);
 		if (s->id && (other(s)->mode == s->mode)) value = GBASIONormalSetSi(value, GBASIONormalGetIdleSo(sio(other(s))->siocnt));
 		if (s->busy) value |= 0x80;
-		else if ((value & 0x81) == 0x81 && !s->id) startNormal(s, value);
-		else if ((value & 0x81) == 0x81) value &= ~0x80;  // the cable only carries the first console's clock
+		else if ((value & 0x81) == 0x81) startNormal(s, value);
 		else if ((value & 0x80) && s->id && other(s)->busy && other(s)->mode == s->mode && timeOf(s) <= other(s)->started) {
-			s->busy = true;
+			s->busy = s->hears = true;
 			s->started = other(s)->started;
 			doneAt(s, timeOf(other(s)) + mTimingUntil(clockOf(other(s)), &other(s)->done));
 		}
@@ -522,7 +522,7 @@ static void gbaDone(struct mTiming* t, void* u, uint32_t late) {
 		o->rcnt |= 1;
 		o->siocnt = GBASIOMultiplayerSetId(GBASIOMultiplayerClearBusy(o->siocnt), s->id);
 	} else {
-		uint32_t v = s->id ? s->l->normal : 0xFFFFFFFF;
+		uint32_t v = s->hears ? s->l->normal : 0xFFFFFFFF;
 		if (s->mode == SIO_NORMAL_32) { *io(s, REG_SIODATA32_LO) = v; *io(s, REG_SIODATA32_HI) = v >> 16; }
 		else *io(s, REG_SIODATA8) = v & 0xFF;
 		o->siocnt = GBASIONormalClearStart(o->siocnt);

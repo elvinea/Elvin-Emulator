@@ -95,6 +95,93 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 50, y: 95), in: r), EMU_DOWN)
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 15, y: 15), in: r), EMU_LEFT | EMU_UP)
         XCTAssertEqual(PadLayout.direction(CGPoint(x: 51, y: 51), in: r), 0)
+        // A thumb pushing down while leaning left still means down
+        XCTAssertEqual(PadLayout.direction(CGPoint(x: 32, y: 90), in: r), EMU_DOWN)
+        XCTAssertEqual(PadLayout.direction(CGPoint(x: 15, y: 90), in: r, fourWay: true), EMU_DOWN)
+        // Four ways only ever gives one direction, and holding one resists flickering to the next
+        for a in stride(from: 0.0, to: 360, by: 1) {
+            let p = CGPoint(x: 50 + 40 * cos(a * .pi / 180), y: 50 + 40 * sin(a * .pi / 180))
+            XCTAssertEqual(PadLayout.direction(p, in: r, fourWay: true).nonzeroBitCount, 1)
+            XCTAssertTrue((1...2).contains(PadLayout.direction(p, in: r).nonzeroBitCount))
+        }
+        let edge = CGPoint(x: 50 - 40 * cos(0.733), y: 50 + 40 * sin(0.733))   // 42 degrees below left
+        XCTAssertEqual(PadLayout.direction(edge, in: r, fourWay: true), EMU_LEFT); XCTAssertEqual(PadLayout.direction(edge, in: r, fourWay: true, was: EMU_DOWN), EMU_DOWN)
+    }
+
+    func testLinkedPadFitsEveryScreen() {
+        for (w, h, top, bottom) in [(320, 568, 20, 0), (375, 667, 20, 0), (390, 844, 47, 34), (402, 874, 62, 34), (440, 956, 62, 34), (820, 1180, 24, 20)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
+            for wide in [false, true] { for gba in [false, true] {
+                let size = wide ? CGSize(width: h, height: w) : CGSize(width: w, height: h), side = top > 40 ? top : 0
+                let l = PadLayout(dsSize: size, insets: wide ? UIEdgeInsets(top: 0, left: side, bottom: bottom > 0 ? 21 : 0, right: side) : UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0), mode: 0, pair: gba ? 2 / 3 : 0.9, shoulders: gba)
+                let all = CGRect(origin: .zero, size: size).insetBy(dx: -0.01, dy: -0.01), ks = Array(l.keys), what = "\(size) \(gba)"
+                XCTAssertEqual(ks.count, gba ? 10 : 8, what); XCTAssertEqual(l.screens.count, 2)
+                for (i, a) in ks.enumerated() {
+                    XCTAssertTrue(all.contains(a.value), "\(a.key) \(what)")
+                    for b in ks[(i + 1)...] where Set([a.key, b.key]) != [.a, .b] { XCTAssertFalse(a.value.intersects(b.value), "\(a.key) over \(b.key) \(what)") }
+                    if !wide { for s in l.screens { XCTAssertFalse(a.value.intersects(s), "\(a.key) over a picture \(what)") } }
+                }
+                for s in l.screens { XCTAssertTrue(all.contains(s), what); XCTAssertEqual(s.height / s.width, gba ? 2 / 3 : 0.9, accuracy: 0.01) }
+            } }
+        }
+    }
+
+    func testSavesBackUpAndRestore() throws {
+        let g = put("Vault é Test.gba"), old = Data(repeating: 7, count: 32768), new = Data((0..<32768).map { UInt8(truncatingIfNeeded: $0 / 3) })
+        try? FileManager.default.removeItem(at: Vault.folder.appendingPathComponent(g.base)); try? FileManager.default.removeItem(at: g.saveURL)
+        XCTAssertThrowsError(try Vault.export(g)) { XCTAssertEqual($0 as? Vault.Problem, Vault.Problem.none) }
+        try old.write(to: g.saveURL); try StateSlot.auto(g).write(Data("state".utf8), nil); try StateSlot(game: g, name: "1").write(Data("one".utf8), nil)
+        let sav = try Vault.export(g); XCTAssertEqual(try Data(contentsOf: sav), old); XCTAssertEqual(sav.lastPathComponent, g.base + ".sav")
+        let zip = try Data(contentsOf: Vault.exportAll(g)), names = try Zip.read(zip).map(\.name)
+        XCTAssertEqual(Set(names), ["Saves/\(g.base).sav", "States/\(g.base)/auto.state", "States/\(g.base)/1.state"])
+        // Restoring keeps the old save, and forgets the old place in the game so it can't bring the old save back
+        try Vault.restore(new, name: "x.sav", to: g); XCTAssertEqual(try Data(contentsOf: g.saveURL), new); XCTAssertFalse(StateSlot.auto(g).exists); XCTAssertEqual(Vault.kept(g).count, 1)
+        try Vault.goBack(g, to: Vault.kept(g)[0]); XCTAssertEqual(try Data(contentsOf: g.saveURL), old); XCTAssertTrue(StateSlot.auto(g).exists)
+        try Vault.restore(new, name: "x.sav", to: g); try Vault.restore(zip, name: "b.zip", to: g); XCTAssertEqual(try Data(contentsOf: g.saveURL), old)
+        try new.write(to: g.saveURL); XCTAssertEqual(try Vault.restoreAll(zip), 1); XCTAssertEqual(try Data(contentsOf: g.saveURL), old); XCTAssertEqual(try Data(contentsOf: StateSlot(game: g, name: "1").url), Data("one".utf8))
+        for bad in [testRom, Data("<!DOCTYPE html>".utf8) + Data(count: 900), Data(count: 10)] { XCTAssertThrowsError(try Vault.restore(bad, name: "x", to: g)) { XCTAssertEqual($0 as? Vault.Problem, .notASave) } }
+        XCTAssertThrowsError(try Zip.read(zip.prefix(60))); XCTAssertThrowsError(try Vault.restoreAll(Zip.write([.init(name: "../evil.sav", data: Data(count: 9))])))
+        var hurt = zip; hurt[60] ^= 1; XCTAssertThrowsError(try Zip.read(hurt))
+        XCTAssertEqual(try Vault.plain(old + Data(count: 106) + Data("|-DESMUME SAVE-|".utf8)), old)
+        XCTAssertEqual(try Data(contentsOf: g.saveURL), old); try? FileManager.default.removeItem(at: g.url)
+    }
+
+    private func putLink(_ name: String) throws -> (Game, Rom) {
+        Folders.make()
+        let g = Game(file: name)
+        try Data(contentsOf: Bundle.main.url(forResource: "linktest", withExtension: "gba")!).write(to: g.url)
+        for u in [g.saveURL, g.stateFolder] { try? FileManager.default.removeItem(at: u) }
+        return (g, try Rom.load(g))
+    }
+    func testTwoGamesOnThisPhone() throws {
+        let (a, ra) = try putLink("Link A.gba"), (b, rb) = try putLink("Link B.gba")
+        let e = try XCTUnwrap(Emulator(a, ra, with: b, rb)); XCTAssertTrue(e.isPair && e.isGBA)
+        var size = CGSize.zero; e.onFrame = { size = CGSize(width: $0.width, height: $0.height) }
+        e.play(); let done = expectation(description: "played"); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { e.chosen = 1; e.setKeys(EMU_A) }; DispatchQueue.main.asyncAfter(deadline: .now() + 3) { done.fulfill() }; wait(for: [done], timeout: 9)
+        e.pause(); e.close(); XCTAssertEqual(size, CGSize(width: 240, height: 320))
+        // Only the second game saved, and both know where they'd got to
+        XCTAssertNotEqual(try Data(contentsOf: b.saveURL)[0], 0xFF); XCTAssertEqual(try Data(contentsOf: a.saveURL)[0], 0xFF); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
+        for g in [a, b] { try? FileManager.default.removeItem(at: g.url) }
+    }
+    /// Two whole sessions over a real network connection, on one machine.
+    @MainActor func testTwoPhones() async throws {
+        let (a, ra) = try putLink("Phone A.gba"), (b, rb) = try putLink("Phone B.gba")
+        LinkSession.myName = "James"
+        let host = LinkSession(game: a, rom: ra), guest = LinkSession(game: b, rom: rb)
+        func until(_ s: Double, _ f: () -> Bool) async { let t = Date(); while !f(), Date().timeIntervalSince(t) < s { try? await Task.sleep(nanoseconds: 20_000_000) } }
+        host.startHosting(blue: false); guest.startLooking(blue: false); try await Task.sleep(nanoseconds: 700_000_000)
+        guest.join(address: "127.0.0.1")
+        await until(10) { if case .asked = host.phase { return true }; return false }
+        guard case .asked(let who, let title) = host.phase else { return XCTFail("never met: \(host.phase) \(guest.phase)") }
+        XCTAssertEqual(who, "James"); XCTAssertEqual(title, "Phone B"); host.accept()
+        await until(15) { host.ready && guest.ready }; XCTAssertTrue(host.ready && guest.ready, "\(host.phase) \(guest.phase)")
+        let x = try XCTUnwrap(Emulator(game: a, net: host.box!)), y = try XCTUnwrap(Emulator(game: b, net: guest.box!))
+        var nx = 0, ny = 0, why: Int?; x.onFrame = { _ in nx += 1 }; y.onFrame = { _ in ny += 1 }; y.onLinkEnd = { why = $0 }
+        x.play(); y.play(); try await Task.sleep(nanoseconds: 1_000_000_000); x.setKeys(EMU_A); try await Task.sleep(nanoseconds: 500_000_000); x.setKeys(0); try await Task.sleep(nanoseconds: 2_500_000_000)
+        print("LINK frames \(nx) \(ny) ping \(host.box!.use { emu_net_ping($0) } ?? -1)"); XCTAssertGreaterThan(nx, 100); XCTAssertGreaterThan(ny, 100)
+        XCTAssertNotEqual((try? Data(contentsOf: a.saveURL))?.first, 0xFF, "saved while playing")
+        x.pause(); x.close(); host.finish(nil); await until(5) { why != nil }; XCTAssertEqual(why, EMU_NET_LEFT); y.pause(); y.close(); guest.finish(nil)
+        XCTAssertEqual(try Data(contentsOf: b.saveURL)[0], 0xFF); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
+        try await Task.sleep(nanoseconds: 1_000_000_000); for g in [a, b] { try? FileManager.default.removeItem(at: g.url) }
     }
 
     private func putDS(_ name: String, code: String = "TEST") -> Game {

@@ -1,7 +1,18 @@
+import EmuCore
 import SwiftUI
 
+/// What to open: a game on its own, linked to another on this phone, or linked to another phone.
+struct Launch: Identifiable {
+    enum Link { case none, pair(Game, Rom), phone(LinkSession) }
+    let id = UUID()
+    let game: Game, rom: Rom
+    /// Where to start from. nil is the title screen.
+    var from: StateSlot?
+    var link = Link.none
+}
+
 struct PlayerView: View {
-    let launch: LibraryView.Launch
+    let launch: Launch
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @StateObject private var cheats: CheatList
@@ -12,38 +23,54 @@ struct PlayerView: View {
     @State private var fast = false
     @State private var touch: UInt32 = 0
     @State private var pad: UInt32 = 0
+    @State private var chosen = 0
+    @State private var waiting = false
+    @State private var over: String?
     @AppStorage(Pref.smooth) private var smooth = false
     @AppStorage(Pref.padOpacity) private var opacity = 0.6
     @AppStorage(Pref.fastSpeed) private var speed = 3
     @AppStorage(Pref.dsScreens) private var dsMode = 0
 
-    init(launch: LibraryView.Launch) {
+    init(launch: Launch) {
         self.launch = launch
         _cheats = StateObject(wrappedValue: CheatList(game: launch.game, rom: launch.rom))
     }
+    private var session: LinkSession? { if case .phone(let s) = launch.link { return s }; return nil }
+    private var isPair: Bool { if case .pair = launch.link { return true }; return false }
+    private var linked: Bool { isPair || session != nil }
+    private var gba: Bool { launch.rom.system == "GBA" }
 
     var body: some View {
         GeometryReader { g in
             let full = CGSize(width: g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing, height: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom)
             let insets = UIEdgeInsets(top: g.safeAreaInsets.top, left: g.safeAreaInsets.leading, bottom: g.safeAreaInsets.bottom, right: g.safeAreaInsets.trailing)
-            let layout = launch.rom.isDS ? PadLayout(dsSize: full, insets: insets, mode: dsMode, pad: !pads.inUse) : PadLayout(size: full, insets: insets, isGBA: launch.rom.system == "GBA", pad: !pads.inUse)
+            let layout = isPair ? PadLayout(dsSize: full, insets: insets, mode: 0, pad: !pads.inUse, pair: gba ? 2 / 3 : 0.9, shoulders: gba)
+                : launch.rom.isDS ? PadLayout(dsSize: full, insets: insets, mode: dsMode, pad: !pads.inUse) : PadLayout(size: full, insets: insets, isGBA: gba, pad: !pads.inUse)
             ZStack(alignment: .topLeading) {
-                Color(white: 0.07)
+                Look.ink
                 if let e = emulator {
                     ScreenView(emulator: e, smooth: smooth, frames: layout.screens)
+                    if isPair, layout.screens.indices.contains(chosen) {
+                        let r = layout.screens[chosen]
+                        Rectangle().strokeBorder(Look.lime, lineWidth: 3).frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY).allowsHitTesting(false)
+                    }
                     PadHost(layout: layout, strength: full.width > full.height ? opacity : 1, fast: $fast, keys: { touch = $0; send() }, menu: { menu = true }, touched: { pads.screenTouched() },
-                            swap: { dsMode = (dsMode + 1) % 3 }, stylus: { e.touch($0) })
+                            swap: { if isPair { choose(1 - chosen) } else { dsMode = (dsMode + 1) % 3 } }, stylus: { e.touch($0) }, pick: isPair ? { choose($0) } : nil, fourWay: launch.rom.fourWay)
+                    if waiting, !menu {
+                        Text("Waiting for \(session?.box?.peer(0) ?? "the other phone")…").font(Look.font(17)).foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 12)
+                            .background(Look.ink.opacity(0.9), in: Capsule()).position(x: layout.screen.midX, y: layout.screen.midY).allowsHitTesting(false)
+                    }
                 }
             }
             .frame(width: full.width, height: full.height)
             .ignoresSafeArea()
         }
-        .background(Color(white: 0.07).ignoresSafeArea())
+        .background(Look.ink.ignoresSafeArea())
         .persistentSystemOverlays(.hidden).statusBarHidden()
         .defersSystemGestures(on: .all)
         .preferredColorScheme(.dark)
         .onAppear(perform: begin)
-        .onChange(of: fast) { emulator?.setSpeed(fast ? speed : 1) }
+        .onChange(of: fast) { if linked, fast { fast = false } else { emulator?.setSpeed(fast ? speed : 1) } }
         .onChange(of: speed) { emulator?.setSpeed(fast ? speed : 1) }
         .onChange(of: menu) { if menu { hold() } else { go() } }
         .onChange(of: phase) {
@@ -51,39 +78,80 @@ struct PlayerView: View {
             if phase == .background { keep() }
         }
         .sheet(isPresented: $menu) {
-            if let e = emulator { GameMenu(game: launch.game, emulator: e, cheats: cheats, fast: $fast, close: { menu = false }, quit: quit) }
+            if let e = emulator {
+                if linked { LinkMenu(launch: launch, close: { menu = false }, quit: quit) }
+                else { GameMenu(game: launch.game, emulator: e, cheats: cheats, fast: $fast, close: { menu = false }, quit: quit) }
+            }
         }
-        .alert("This game won't start", isPresented: $failed) { Button("Back to games") { dismiss() } } message: { Text("The engine couldn't read it. Try copying the game again.") }
+        .alert("This game won't start", isPresented: $failed) { Button("Back to games") { session?.finish(nil); dismiss() } } message: { Text("The engine couldn't read it. Try copying the game again.") }
+        .alert("The link has ended", isPresented: Binding(get: { over != nil }, set: { if !$0 { over = nil } })) {
+            Button("OK") { if launch.rom.isDS { over = nil } else { quit() } }
+        } message: { Text((over ?? "") + (launch.rom.isDS ? " Your game carries on." : " Anything you saved in the game is safe.")) }
     }
 
     private func begin() {
         guard emulator == nil else { return }
-        guard let e = Emulator(game: launch.game, rom: launch.rom, cheats: cheats.text) else { failed = true; return }
-        let auto = StateSlot.auto(launch.game)
-        if launch.resume, auto.exists { _ = e.load(from: auto) }
+        let made: Emulator?
+        switch launch.link {
+        case .none: made = Emulator(game: launch.game, rom: launch.rom, cheats: cheats.text)
+        case .pair(let g, let r): Vault.keep(launch.game); Vault.keep(g); made = Emulator(launch.game, launch.rom, with: g, r)
+        case .phone(let s):
+            if launch.rom.isDS { Vault.keep(launch.game) }
+            made = s.box.flatMap { launch.rom.isDS ? Emulator(game: launch.game, rom: launch.rom, cheats: "", wireless: $0) : Emulator(game: launch.game, net: $0) }
+        }
+        guard let e = made else { failed = true; return }
+        if let from = launch.from, from.exists, !linked || launch.rom.isDS { _ = e.load(from: from) }
         emulator = e
-        cheats.changed = { [weak e] in e?.setCheats($0) }
+        if !linked { cheats.changed = { [weak e] in e?.setCheats($0) } }
+        e.onWaiting = { waiting = $0 }
+        let box = session?.box
+        e.onLinkEnd = { why in menu = false; over = LinkSession.why(why, box?.peer(0) ?? "", "") }
         pads.onKeys = { pad = $0; send() }
         pads.onMenu = { menu.toggle() }
         pads.onFast = { fast = $0 }
-        pads.isDS = e.isDS
+        pads.isDS = e.isDS; pads.fourWay = launch.rom.fourWay
         pads.start()
         UIApplication.shared.isIdleTimerDisabled = true
         e.play()
     }
+    private func choose(_ n: Int) { emulator?.setKeys(0); emulator?.chosen = n; chosen = n; send() }
     private func send() { emulator?.setKeys(touch | pad) }
     private func go() { if phase == .active, !menu { emulator?.play() } }
     private func hold() { emulator?.pause(); touch = 0; pad = 0 }
-    private func keep() { if let e = emulator { try? e.save(to: .auto(launch.game)) } }
+    private func keep() { if let e = emulator, !linked || launch.rom.isDS { try? e.save(to: .auto(launch.game)) } }
     private func quit() {
         hold(); keep()
         pads.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         let e = emulator
         emulator = nil
-        menu = false
+        menu = false; over = nil
         e?.close()
+        session?.finish(nil)
         dismiss()
+    }
+}
+
+/// The menu while two games are linked. States, cheats and fast forward would put the two out of step.
+private struct LinkMenu: View {
+    let launch: Launch, close: () -> Void, quit: () -> Void
+    @State private var sure = false
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button(action: close) { Label("Keep playing", systemImage: "play.fill") }
+                } footer: {
+                    if case .pair = launch.link { Text("Tap a picture, or the arrows between the top buttons, to pick which game the buttons work.") } else { Text("The other phone waits while this menu is open.") }
+                }
+                Section {
+                    Button { sure = true } label: { Label("Unplug and go back", systemImage: "cable.connector.slash") }
+                } footer: { Text("Finish any trade first, and save inside the game if you want to keep what you've done. Save states, cheats and fast forward are off while you're linked.") }
+            }
+            .navigationTitle(launch.game.title).navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+        .confirmationDialog("Stop linking?", isPresented: $sure, titleVisibility: .visible) { Button("Unplug", role: .destructive, action: quit) }
     }
 }
 
@@ -105,7 +173,7 @@ struct GameMenu: View {
                 Section {
                     Button(action: close) { Label("Keep playing", systemImage: "play.fill") }
                     NavigationLink { CheatsList(list: cheats) } label: {
-                        HStack { Label("Cheats", systemImage: "wand.and.stars"); Spacer(); if cheats.onCount > 0 { Text("\(cheats.onCount) on").foregroundStyle(.secondary) } }
+                        HStack { Label("Cheats", systemImage: "star.fill"); Spacer(); if cheats.onCount > 0 { Text("\(cheats.onCount) on").foregroundStyle(.secondary) } }
                     }
                     Toggle(isOn: $fast) { Label("Fast forward \(speed)×", systemImage: "forward.fill") }
                 }

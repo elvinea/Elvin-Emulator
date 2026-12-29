@@ -105,10 +105,17 @@ struct PadLayout {
     }
 
     /// DS: two screens. `mode` 0 makes them equal, 1 the bottom one bigger, 2 the top one bigger.
-    init(dsSize size: CGSize, insets: UIEdgeInsets, mode: Int, pad: Bool = true) {
+    /// Two linked games use the same layout: `pair` is their picture's height over its width, and `shoulders` is for GBA.
+    init(dsSize size: CGSize, insets: UIEdgeInsets, mode: Int, pad: Bool = true, pair: CGFloat? = nil, shoulders: Bool = true) {
+        let shape = pair ?? 0.75
         let area = CGRect(origin: .zero, size: size).inset(by: insets)
         func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h) }
         func diamond(_ x: CGFloat, _ y: CGFloat, _ s: CGFloat) {   // s: whole width, buttons are 0.36 of it
+            if pair != nil {
+                let b = s * 0.46
+                keys[.a] = box(x + s * 0.25, y - s * 0.16, b, b); keys[.b] = box(x - s * 0.25, y + s * 0.16, b, b)
+                return
+            }
             let b = s * 0.36, o = s * 0.32
             keys[.a] = box(x + o, y, b, b); keys[.y] = box(x - o, y, b, b)
             keys[.x] = box(x, y - o, b, b); keys[.b] = box(x, y + o, b, b)
@@ -118,29 +125,31 @@ struct PadLayout {
             keys[.menu] = box(area.minX + 34, area.minY + bar / 2, 44, 44)
             keys[.swap] = box(area.midX, area.minY + bar / 2, 44, 44)
             keys[.fast] = box(area.maxX - 34, area.minY + bar / 2, 44, 44)
-            let room = area.height - bar - padH - 2, wide = size.width * 0.75
+            let room = area.height - bar - padH - 2, wide = size.width * shape
             let big = min(wide, mode == 0 ? room / 2 : room * 0.64), small = min(big, room - big)
             let hs = mode == 1 ? [small, big] : [big, small]
             let y = area.minY + bar
-            screen = CGRect(x: (size.width - hs[0] / 0.75) / 2, y: y, width: hs[0] / 0.75, height: hs[0])
-            lower = CGRect(x: (size.width - hs[1] / 0.75) / 2, y: y + hs[0] + 2, width: hs[1] / 0.75, height: hs[1])
+            screen = CGRect(x: (size.width - hs[0] / shape) / 2, y: y, width: hs[0] / shape, height: hs[0])
+            lower = CGRect(x: (size.width - hs[1] / shape) / 2, y: y + hs[0] + 2, width: hs[1] / shape, height: hs[1])
             guard pad else { return }
             // Any spare height goes between the screens and the buttons
             let foot = area.maxY - 6, d: CGFloat = min(140, area.width * 0.37), mid = foot - 72
-            keys[.l] = CGRect(x: area.minX + 12, y: foot - 194, width: area.width * 0.27, height: 40)
-            keys[.r] = CGRect(x: area.maxX - 12 - area.width * 0.27, y: foot - 194, width: area.width * 0.27, height: 40)
+            if shoulders {
+                keys[.l] = CGRect(x: area.minX + 12, y: foot - 194, width: area.width * 0.27, height: 40)
+                keys[.r] = CGRect(x: area.maxX - 12 - area.width * 0.27, y: foot - 194, width: area.width * 0.27, height: 40)
+            }
             keys[.dpad] = box(area.minX + 10 + d / 2, mid, d, d)
             diamond(area.maxX - 8 - d / 2, mid, d)
             let gap = min(76, area.width - 2 * d - 26)
             keys[.select] = box(area.midX, mid - 25, gap, 40)
             keys[.start] = box(area.midX, mid + 25, gap, 40)
         } else {
-            let tall = size.height * 4 / 3
+            let tall = size.height / shape
             let big = min(tall, area.width * (mode == 0 ? 0.5 : 0.64)), small = min(big, area.width - big)
             let ws = mode == 1 ? [small, big] : [big, small]
             let x = area.midX - (ws[0] + ws[1]) / 2
-            screen = CGRect(x: x, y: 0, width: ws[0], height: ws[0] * 0.75)
-            lower = CGRect(x: x + ws[0], y: 0, width: ws[1], height: ws[1] * 0.75)
+            screen = CGRect(x: x, y: 0, width: ws[0], height: ws[0] * shape)
+            lower = CGRect(x: x + ws[0], y: 0, width: ws[1], height: ws[1] * shape)
             let foot = area.maxY - 6, d: CGFloat = min(136, size.height * 0.40)
             let row = foot - 20, mid = area.midX, span = area.width - 2 * d - 40
             let sel = min(70, max(44, (span - 156) / 2))
@@ -152,6 +161,7 @@ struct PadLayout {
             keys[.start] = box(mid + 72 + sel / 2, row, sel, 38)
             keys[.dpad] = box(area.minX + 8 + d / 2, foot - d / 2, d, d)
             diamond(area.maxX - 8 - d / 2, foot - d / 2, d)
+            guard shoulders else { return }
             keys[.l] = CGRect(x: area.minX + 8, y: foot - d - 52, width: 84, height: 42)
             keys[.r] = CGRect(x: area.maxX - 92, y: foot - d - 52, width: 84, height: 42)
         }
@@ -164,12 +174,21 @@ struct PadLayout {
     }
 
     /// Eight-way direction for a touch near the pad, with a small dead zone in the middle.
-    static func direction(_ p: CGPoint, in r: CGRect) -> UInt32 {
+    static func direction(_ p: CGPoint, in r: CGRect, fourWay: Bool = false, was: UInt32 = 0) -> UInt32 {
         let x = p.x - r.midX, y = p.y - r.midY
         guard hypot(x, y) > r.width * 0.11 else { return 0 }
-        let step = Int((atan2(y, x) / (.pi / 4)).rounded() + 8) % 8
-        let R = EMU_RIGHT, L = EMU_LEFT, U = EMU_UP, D = EMU_DOWN
-        return [R, R | D, D, D | L, L, L | U, U, U | R][step]
+        return direction(x, y, fourWay: fourWay, was: was)
+    }
+    /// Thumbs lean, so the straight directions get two thirds of the circle and diagonals only the narrow gaps between.
+    /// Once a direction is held it takes a clear change to leave it, so it can't flicker. `y` points down.
+    static func direction(_ x: CGFloat, _ y: CGFloat, fourWay: Bool, was: UInt32) -> UInt32 {
+        let sides: [(UInt32, CGFloat)] = [(EMU_RIGHT, 0), (EMU_DOWN, 90), (EMU_LEFT, 180), (EMU_UP, 270)]
+        let angle = (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+        func off(_ a: CGFloat) -> CGFloat { let d = abs(angle - a); return min(d, 360 - d) }
+        let near = sides.sorted { off($0.1) < off($1.1) }
+        if let held = sides.first(where: { $0.0 == was }), off(held.1) <= (fourWay ? 53 : 36) { return held.0 }
+        if fourWay || off(near[0].1) <= 30 { return near[0].0 }
+        return near[0].0 | near[1].0
     }
 
     /// What a finger at `p` is pressing. Between A and B it presses both.
@@ -197,6 +216,11 @@ final class PadView: UIView {
     var fastOn = false { didSet { setNeedsDisplay() } }
     var strength: CGFloat = 1 { didSet { setNeedsDisplay() } }
     private var onPad = Set<UITouch>()
+    /// Pokemon and other games that only move in four directions.
+    var fourWay = false
+    private var way: UInt32 = 0
+    /// Two linked games: a tap on a picture picks which one the buttons work.
+    var onPick: ((Int) -> Void)?
     private(set) var held: UInt32 = 0
     private let tick = UIImpactFeedbackGenerator(style: .light)
 
@@ -217,8 +241,10 @@ final class PadView: UIView {
             if let r = layout.keys[.menu], r.insetBy(dx: -6, dy: -6).contains(p) { release(); onMenu?(); return }
             if let r = layout.keys[.fast], r.insetBy(dx: -6, dy: -6).contains(p) { fastOn.toggle(); onFast?(fastOn); continue }
             if let r = layout.keys[.swap], r.insetBy(dx: -4, dy: -4).contains(p) { onSwap?(); continue }
-            let grab: CGFloat = layout.lower == nil ? -18 : -8
-            if let r = layout.keys[.dpad], r.insetBy(dx: grab, dy: grab).contains(p) { live.insert(x); onPad.insert(x); continue }
+            // Thumbs often land just outside, so the pad also takes the space out to the edges of the screen
+            let grab: CGFloat = layout.lower == nil ? 22 : 10
+            if let r = layout.keys[.dpad], CGRect(x: min(0, r.minX - grab), y: r.minY - grab, width: r.maxX + grab - min(0, r.minX - grab), height: r.height + grab + max(grab, min(40, bounds.maxY - r.maxY))).contains(p), layout.keys(at: p) == 0 { live.insert(x); onPad.insert(x); continue }
+            if let onPick, layout.keys(at: p) == 0, let n = layout.screens.firstIndex(where: { $0.contains(p) }) { onPick(n); continue }
             // Buttons come first where they overlap the touchscreen
             if pen == nil, let r = layout.lower, r.contains(p), layout.keys(at: p) == 0 { pen = x; continue }
             live.insert(x)
@@ -236,8 +262,9 @@ final class PadView: UIView {
         var m: UInt32 = 0
         for t in live {
             let p = t.location(in: self)
-            if onPad.contains(t), let r = layout.keys[.dpad] { m |= PadLayout.direction(p, in: r) } else { m |= layout.keys(at: p) }
+            if onPad.contains(t), let r = layout.keys[.dpad] { way = PadLayout.direction(p, in: r, fourWay: fourWay, was: way); m |= way } else { m |= layout.keys(at: p) }
         }
+        if onPad.isEmpty { way = 0 }
         guard m != held else { return }
         if m & ~held != 0, Pref.bool(Pref.haptics, true) { tick.impactOccurred(intensity: 0.7) }
         held = m
@@ -249,12 +276,12 @@ final class PadView: UIView {
         guard let g = UIGraphicsGetCurrentContext() else { return }
         let ink = UIColor.white
         func face(_ on: Bool) -> UIColor { UIColor(white: on ? 0.62 : 0.24, alpha: strength * (on ? 0.95 : 0.85)) }
-        func write(_ s: String, _ r: CGRect, _ size: CGFloat) {
-            let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: ink.withAlphaComponent(max(strength, 0.45))]
+        func write(_ s: String, _ r: CGRect, _ size: CGFloat, _ ink: UIColor = .white) {
+            let a: [NSAttributedString.Key: Any] = [.font: (UIFont(name: "ChakraPetch-Bold", size: size) ?? .boldSystemFont(ofSize: size)), .foregroundColor: ink.withAlphaComponent(max(strength, 0.45))]
             let z = (s as NSString).size(withAttributes: a)
             (s as NSString).draw(at: CGPoint(x: r.midX - z.width / 2, y: r.midY - z.height / 2), withAttributes: a)
         }
-        func symbol(_ n: String, _ r: CGRect) {
+        func symbol(_ n: String, _ r: CGRect, _ ink: UIColor = .white) {
             let i = UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))?.withTintColor(ink.withAlphaComponent(max(strength, 0.6)), renderingMode: .alwaysOriginal)
             if let i { i.draw(at: CGPoint(x: r.midX - i.size.width / 2, y: r.midY - i.size.height / 2)) }
         }
@@ -281,14 +308,14 @@ final class PadView: UIView {
                 }
                 g.endTransparencyLayer(); g.restoreGState()
             case .a, .b, .x, .y:
-                (on ? face(true) : UIColor(named: "AccentColor")!.withAlphaComponent(strength * 0.9)).setFill()
+                (on ? face(true) : UIColor(Look.warm).withAlphaComponent(strength * 0.95)).setFill()
                 UIBezierPath(ovalIn: r).fill()
-                write(k.label, r, r.width * 0.36)
-            case .swap: symbol("rectangle.split.1x2", r)
+                write(k.label, r, r.width * 0.36, UIColor(Look.ink))
+            case .swap: symbol(onPick == nil ? "rectangle.split.1x2" : "arrow.up.arrow.down", r)
             case .menu: symbol("line.3.horizontal", r)
             case .fast:
                 if fastOn { UIColor(named: "AccentColor")!.setFill(); UIBezierPath(roundedRect: r, cornerRadius: 12).fill() }
-                symbol("forward.fill", r)
+                symbol("forward.fill", r, fastOn ? UIColor(Look.ink) : .white)
             default:
                 face(on).setFill()
                 UIBezierPath(roundedRect: k == .l || k == .r ? r : r.insetBy(dx: 2, dy: 5), cornerRadius: k == .l || k == .r ? 13 : 15).fill()
@@ -330,12 +357,13 @@ struct PadHost: UIViewRepresentable {
     let layout: PadLayout, strength: Double
     @Binding var fast: Bool
     let keys: (UInt32) -> Void, menu: () -> Void, touched: () -> Void
-    var swap: () -> Void = {}, stylus: (CGPoint?) -> Void = { _ in }
+    var swap: () -> Void = {}, stylus: (CGPoint?) -> Void = { _ in }, pick: ((Int) -> Void)? = nil, fourWay = false
     func makeUIView(context: Context) -> PadView { PadView() }
     func updateUIView(_ v: PadView, context: Context) {
         v.layout = layout
         v.strength = strength
         v.onKeys = keys; v.onMenu = menu; v.onTouch = touched; v.onSwap = swap; v.onStylus = stylus
+        v.onPick = pick; v.fourWay = fourWay
         v.onFast = { fast = $0 }
         if v.fastOn != fast { v.fastOn = fast }
         v.setNeedsDisplay()
@@ -353,6 +381,8 @@ final class Controllers: ObservableObject {
     var onMenu: (() -> Void)?
     var onFast: ((Bool) -> Void)?
     var isDS = false
+    var fourWay = false
+    private var way: UInt32 = 0
     private var watchers: [NSObjectProtocol] = []
 
     func start() {
@@ -387,8 +417,10 @@ final class Controllers: ObservableObject {
         var m: UInt32 = 0
         func add(_ on: Bool, _ k: UInt32) { if on { m |= k } }
         let x = p.leftThumbstick.xAxis.value, y = p.leftThumbstick.yAxis.value
-        add(p.dpad.up.isPressed || y > 0.45, EMU_UP); add(p.dpad.down.isPressed || y < -0.45, EMU_DOWN)
-        add(p.dpad.left.isPressed || x < -0.45, EMU_LEFT); add(p.dpad.right.isPressed || x > 0.45, EMU_RIGHT)
+        // The stick gets the same treatment as a thumb on the screen, so leaning a little doesn't count as a diagonal
+        way = hypot(x, y) > 0.45 ? PadLayout.direction(CGFloat(x), CGFloat(-y), fourWay: fourWay, was: way) : 0
+        m |= way
+        add(p.dpad.up.isPressed, EMU_UP); add(p.dpad.down.isPressed, EMU_DOWN); add(p.dpad.left.isPressed, EMU_LEFT); add(p.dpad.right.isPressed, EMU_RIGHT)
         add(p.buttonA.isPressed, EMU_A); add(p.buttonB.isPressed || (!isDS && p.buttonX.isPressed), EMU_B)
         add(p.leftShoulder.isPressed, EMU_L); add(p.rightShoulder.isPressed, EMU_R)
         add(p.leftTrigger.isPressed || (!isDS && p.buttonY.isPressed), EMU_START)

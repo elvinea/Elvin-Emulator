@@ -30,16 +30,16 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/ElvinEmulator.app Payload/
-          zip -qry ElvinEmulator.ipa Payload && ls -la ElvinEmulator.ipa
+          zip -qry GameShelf.ipa Payload && ls -la GameShelf.ipa
       - uses: actions/upload-artifact@v4
-        with: {name: "ElvinEmulator-unsigned-ipa-${{ matrix.mac }}", path: ElvinEmulator.ipa, if-no-files-found: error}
+        with: {name: "GameShelf-unsigned-ipa-${{ matrix.mac }}", path: GameShelf.ipa, if-no-files-found: error}
       - name: Engine checks
         id: engine
         continue-on-error: true   # the app tests below cover the engines too, so carry on and report both
         run: |
           set -o pipefail
           mkdir -p /tmp/emu-shots
-          { ./Tests/engine/run.sh && ./Tests/ds/run.sh; } 2>&1 | tee /tmp/emu-shots/engine.txt | tail -40
+          { ./Tests/engine/run.sh && ./Tests/ds/run.sh && ./Tests/link/run.sh; } 2>&1 | tee /tmp/emu-shots/engine.txt | tail -40
       - run: node Tests/cheats/match.js | tail -1
       - name: Test on a simulated iPhone
         run: |
@@ -60,5 +60,5 @@ jobs:
       - name: Publish the download link
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          gh release view iphone -R ${{ github.repository }} > /dev/null 2>&1 || gh release create iphone -R ${{ github.repository }} --title "iPhone app" --notes "The latest tested iPhone build. Install ElvinEmulator.ipa with Sideloadly."
-          gh release upload iphone ElvinEmulator.ipa --clobber -R ${{ github.repository }}
+          gh release view iphone -R ${{ github.repository }} > /dev/null 2>&1 || gh release create iphone -R ${{ github.repository }} --title "iPhone app" --notes "The latest tested iPhone build. Install GameShelf.ipa with Sideloadly."
+          gh release upload iphone GameShelf.ipa --clobber -R ${{ github.repository }}
