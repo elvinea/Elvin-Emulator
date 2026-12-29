@@ -180,7 +180,7 @@ private fun GameMenu(game: Game, emu: Emulator, cheats: CheatList, fast: Boolean
                 Hint(note ?: "These are snapshots of this exact moment. Saving inside the game works as normal too.")
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 ListItem({ Text("Restart game") }, Modifier.clickable { restart = true })
-                ListItem({ Text("Back to games") }, Modifier.clickable(onClick = quit))
+                ListItem({ Text("Leave game") }, Modifier.clickable(onClick = quit))
             }
         }
     }

@@ -191,7 +191,7 @@ struct GameMenu: View {
                 } header: { Text("Save states") } footer: { Text(note ?? "These are snapshots of this exact moment. Saving inside the game works as normal too.") }
                 Section {
                     Button { restarting = true } label: { Label("Restart game", systemImage: "arrow.counterclockwise") }
-                    Button(action: quit) { Label("Back to games", systemImage: "square.grid.2x2") }
+                    Button(action: quit) { Label("Leave game", systemImage: "square.grid.2x2") }
                 }
             }
             .navigationTitle(game.title).navigationBarTitleDisplayMode(.inline)

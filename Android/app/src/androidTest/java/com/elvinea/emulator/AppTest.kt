@@ -229,7 +229,7 @@ class AppTest {
         return seen
     }
     private fun tapDesc(t: String) { await(hasContentDescription(t)); ui.onNodeWithContentDescription(t).performClick() }
-    private fun leave(s: ActivityScenario<MainActivity>) { touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }; tap("Back to games"); await(hasContentDescription("Play")) }
+    private fun leave(s: ActivityScenario<MainActivity>) { touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }; tap("Leave game"); await(hasContentDescription("Play")) }
     @Test fun walkthrough() {
         val s = ActivityScenario.launch<MainActivity>(Intent(c, MainActivity::class.java).putExtra("demo", true))
         await(hasContentDescription("Kanto Demo")); shot("01-games")

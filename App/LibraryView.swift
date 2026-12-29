@@ -151,7 +151,7 @@ struct GameView: View {
                     PlayButton { play(.auto(game)) }.accessibilityIdentifier("play")
                 }
                 HStack(spacing: 12) {
-                    Button { load { linking = Launch(game: game, rom: $0) } } label: { slab("cable.connector", Look.lime, "Link up", ds ? "Experimental" : "Trade, battle") }.accessibilityIdentifier("link")
+                    Button { load { linking = Launch(game: game, rom: $0) } } label: { slab("link", Look.lime, "Link up", ds ? "Experimental" : "Trade, battle") }.accessibilityIdentifier("link")
                     Button { load { cheats = Launch(game: game, rom: $0) } } label: { slab("star.fill", Look.gold, "Cheats", onCount == 0 ? "None on" : "\(onCount) switched on") }.accessibilityIdentifier("cheats")
                 }
                 .buttonStyle(.plain)
@@ -234,7 +234,7 @@ struct GameView: View {
                             .foregroundStyle(s.exists ? Look.ink : .white).frame(maxWidth: .infinity, minHeight: 78)
                             .background(s.exists ? Look.warm : Look.under(ds), in: RoundedRectangle(cornerRadius: 14))
                     }
-                    .buttonStyle(.plain).disabled(!s.exists).accessibilityLabel("Slot \(s.name), \(short(s.date))")
+                    .buttonStyle(.plain).allowsHitTesting(s.exists).accessibilityLabel("Slot \(s.name), \(short(s.date))")
                 }
             }
             .id(tick)

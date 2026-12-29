@@ -14,7 +14,7 @@ final class WalkthroughTests: XCTestCase {
         // Pressing by position is what a finger does. XCTest's own tap sometimes refuses toolbar menus on iOS 18.
         if app.navigationBars.buttons.matching(identifier: e.label).count > 0 { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() } }
 
-    private func quit() { if app.buttons["pad-menu"].waitForExistence(timeout: 8) { app.buttons["pad-menu"].tap() }; app.swipeUp(); tap(app.buttons["Back to games"]) }
+    private func quit() { if app.buttons["pad-menu"].waitForExistence(timeout: 8) { app.buttons["pad-menu"].tap() }; app.swipeUp(); tap(app.buttons["Leave game"]) }
 
     func testWalkthrough() {
         app.launch()

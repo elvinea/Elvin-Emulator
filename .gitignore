@@ -11,6 +11,9 @@ Payload/
 *.nds
 !Tests/ds/testrom.nds
 !App/Resources/testrom.nds
+!Tests/link/link.gba
+!Tests/link/link.gb
+!App/Resources/linktest.gba
 *.zip
 *.sav
 !Tests/engine/testrom.gba
