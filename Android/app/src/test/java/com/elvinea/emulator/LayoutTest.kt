@@ -24,6 +24,26 @@ class LayoutTest {
             assertEquals(what, if (gba) 1.5f else 160f / 144, l.screen.w / l.screen.h, 0.02f)
         }
     }
+    @Test fun dsPadFitsEveryScreen() {
+        val round = setOf(Key.A, Key.B, Key.X, Key.Y)
+        for ((a, b) in listOf(320 to 569, 360 to 640, 360 to 740, 360 to 800, 384 to 854, 393 to 873, 411 to 891, 412 to 915, 412 to 1004, 432 to 960, 480 to 1040, 673 to 841, 800 to 1280)) for (cut in listOf(0f, 24f, 52f)) for (wide in listOf(false, true)) for (mode in 0..2) {
+            val w = (if (wide) b else a).toFloat(); val h = (if (wide) a else b).toFloat()
+            val l = if (wide) PadLayout(w, h, cut, 0f, 0f, 0f, false, ds = mode) else PadLayout(w, h, 0f, cut, 0f, 0f, false, ds = mode)
+            val what = "DS $w x $h cut=$cut mode=$mode"; val ks = l.keys.entries.toList(); val low = l.lower!!
+            fun inside(r: Box) = r.x >= -.01f && r.y >= -.01f && r.right <= w + .01f && r.bottom <= h + .01f
+            assertEquals(what, 12, ks.size)
+            for ((i, x) in ks.withIndex()) {
+                val r = x.value
+                assertTrue("${x.key} off screen $what $r", inside(r))
+                for (y in ks.drop(i + 1)) if (x.key in round && y.key in round) assertTrue(what, hypot(r.cx - y.value.cx, r.cy - y.value.cy) > r.w)
+                else assertFalse("${x.key} $r over ${y.key} ${y.value} $what", r.hits(y.value))
+                if (!wide) { assertFalse("${x.key} $r over top $what", r.hits(l.screen)); assertFalse("${x.key} $r over bottom $low $what", r.hits(low)) }
+            }
+            for (s in listOf(l.screen, low)) { assertTrue("$s $what", inside(s)); assertEquals(what, 4f / 3, s.w / s.h, 0.01f); assertTrue("$s small $what", s.w > 95) }
+            if (mode == 1) assertTrue(what, low.w >= l.screen.w)
+            val (sx, sy) = l.stylus(low.cx, low.cy)!!; assertEquals(0.5f, sx, 0.01f); assertEquals(0.5f, sy, 0.01f); assertTrue(l.stylus(-500f, 5000f)!!.let { it.first == 0f && it.second < 1f })
+        }
+    }
     @Test fun directions() {
         val r = Box(0f, 0f, 100f, 100f)
         assertEquals(RIGHT, PadLayout.direction(90f, 50f, r)); assertEquals(LEFT, PadLayout.direction(10f, 50f, r))
@@ -38,6 +58,7 @@ class LayoutTest {
         assertEquals("Pokemon: FireRed Version", Game("Pokemon_ FireRed Version (USA) [!].zip").title)
         assertEquals("The Legend of Zelda - The Minish Cap", Game("Legend of Zelda, The - The Minish Cap (USA).gba").title)
         assertEquals("The Legend of Zelda: The Minish Cap", Game("Legend of Zelda, The_ The Minish Cap.zip").title)
+        assertEquals("Pokemon Platinum", Game("Pokemon.Platinum.zip").title); assertEquals("Mario v1.2", Game("Mario v1.2.nds").title)
         assertEquals("(E)", Game("(E).gba").title)
         assertEquals("b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", GameRepo.blobSha("hello".toByteArray()))
     }

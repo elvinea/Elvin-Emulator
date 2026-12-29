@@ -35,6 +35,16 @@ object Folders {
     }
 }
 
+/** Fills a side file through [fill], then swaps it in, so a full phone never leaves half a game. Never needs it all in memory. */
+fun File.replaceWith(fill: (File) -> Unit) {
+    parentFile?.mkdirs()
+    val t = File(parentFile, ".$name.tmp")
+    try {
+        fill(t)
+        if (!t.renameTo(this)) throw IOException("rename failed")
+    } finally { t.delete() }
+}
+
 /** Writes to a side file first, so a crash or full phone never leaves half a file behind. */
 fun File.writeSafely(d: ByteArray) {
     parentFile?.mkdirs()
@@ -55,7 +65,10 @@ data class Game(val file: String) {
 
     /** "Pokemon_ FireRed Version (USA).zip" reads better as "Pokemon: FireRed Version". */
     val title: String get() {
-        var t = base.replace("_ ", ": ").replace("_", " ").replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim()
+        var t = base.replace("_ ", ": ").replace("_", " ").replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "")
+        // GitHub turns spaces into dots in Release file names
+        if (!base.contains(' ')) t = t.replace(Regex("""\.(?!\d)|(?<!\d)\."""), " ")
+        t = t.trim()
         for (a in listOf(", The", ", A")) for (sep in listOf(":", " -")) {
             val i = t.indexOf(a + sep)
             if (i > 0) t = a.drop(2) + " " + t.take(i) + t.drop(i + a.length)
@@ -63,7 +76,7 @@ data class Game(val file: String) {
         return t.ifEmpty { base }
     }
     companion object {
-        val types = setOf("gba", "gb", "gbc", "zip")
+        val types = setOf("gba", "gb", "gbc", "nds", "zip")
         fun isGame(name: String) = name.substringAfterLast('.', "").lowercase() in types
         fun all() = (Folders.games.list() ?: emptyArray()).filter { isGame(it) && !it.startsWith(".") }.map(::Game).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }
@@ -85,12 +98,16 @@ class Slot(private val dir: File, val name: String) {
     }
 }
 
-/** The ROM in memory, plus what its header says it is. */
-class Rom(val data: ByteArray, name: String) {
+/** What a game's header says it is, plus the ROM itself. DS games can be 512 MB, so for those [data] is just the header and the engine reads the file. */
+class Rom(val data: ByteArray, name: String, val isDs: Boolean = false) {
     val system: String
     val info: Map<String, String>
-    init {
-        if (data.size < 0x150) throw Problem("This doesn't look like a Game Boy game.")
+    init { if (isDs) {
+        fun text(at: Int, n: Int) = (at until at + n).map { data[it].toInt() and 0xFF }.filter { it in 0x21..0x7F }.map { it.toChar() }.joinToString("")
+        system = "NDS"
+        info = mapOf("sys" to "NDS", "name" to name, "title" to text(0, 12), "code" to text(12, 4), "rev" to (data[0x1E].toInt() and 0xFF).toString(), "crc" to "", "sha1" to "")
+    } else {
+        if (data.size < 0x150) throw Problem("This doesn't look like a Game Boy or DS game.")
         fun b(i: Int) = data[i].toInt() and 0xFF
         fun text(at: Int, n: Int) = (at until at + n).map(::b).takeWhile { it != 0 }.filter { it < 0x80 }.map { it.toChar() }.joinToString("")
         val gb = b(0x104) == 0xCE && b(0x105) == 0xED && b(0x106) == 0x66 && b(0x107) == 0x66
@@ -101,7 +118,7 @@ class Rom(val data: ByteArray, name: String) {
             "title" to if (gb) text(0x134, 15) else "", "crc" to if (gb) "%08X".format(CRC32().apply { update(data) }.value) else "",
             "sha1" to MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it) },
         )
-    }
+    } }
     /** Reads a 16-bit value at a cartridge address. */
     fun half(address: Int): Int {
         val o = address - 0x08000000
@@ -109,10 +126,11 @@ class Rom(val data: ByteArray, name: String) {
     }
     companion object {
         fun load(g: Game): Rom {
+            Native.dsHeader(g.path.path.toByteArray())?.let { return Rom(it, g.file, true) }
             val raw = try { g.path.readBytes() } catch (e: IOException) { throw Problem("The file couldn't be read. Try copying it again.") }
             val zip = raw.size > 4 && raw[0] == 0x50.toByte() && raw[1] == 0x4B.toByte() && raw[2] == 3.toByte() && raw[3] == 4.toByte()
             if (!zip) return Rom(raw, g.file)
-            return Rom(Native.unzip(raw) ?: throw Problem("There's no .gba, .gb or .gbc game in this zip, or the zip is damaged."), g.file)
+            return Rom(Native.unzip(raw) ?: throw Problem("There's no .gba, .gb, .gbc or .nds game in this zip, or the zip is damaged."), g.file)
         }
     }
 }
@@ -125,7 +143,7 @@ fun addFiles(c: Context, uris: List<Uri>): String? {
         val to = Folders.forFile(name)
         if (to == null) { left += name; continue }
         if (to.exists() && !Game.isGame(name)) { left += "$name (already here)"; continue }
-        try { to.writeSafely(c.contentResolver.openInputStream(u)!!.use { it.readBytes() }) } catch (e: Exception) { left += name }
+        try { to.replaceWith { t -> c.contentResolver.openInputStream(u)!!.use { i -> t.outputStream().use { o -> i.copyTo(o, 1 shl 18) } } } } catch (e: Exception) { left += name }
     }
     return if (left.isEmpty()) null else "Not added: " + left.joinToString(", ")
 }

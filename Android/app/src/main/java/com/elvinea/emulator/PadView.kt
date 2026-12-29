@@ -18,6 +18,11 @@ import android.view.accessibility.AccessibilityNodeProvider
 /** The picture and the on-screen buttons. One view, so several fingers and sliding between buttons work properly. */
 class PadView(c: Context) : View(c) {
     var gba = true; set(v) { if (field != v) { field = v; relayout() } }
+    /** -1 for other consoles, otherwise which DS screen is bigger. */
+    var ds = -1; set(v) { if (field != v) { field = v; release(); relayout() } }
+    var onSwap: () -> Unit = {}
+    var onStylus: (Pair<Float, Float>?) -> Unit = {}
+    private var pen = -1
     var showPad = true; set(v) { if (field != v) { field = v; release(); relayout() } }
     var strength = 0.6f; set(v) { field = v; invalidate() }
     var smooth = false; set(v) { field = v; invalidate() }
@@ -41,7 +46,7 @@ class PadView(c: Context) : View(c) {
         if (!n.contentEquals(safe)) { safe = n; relayout() }
     }
     private fun relayout() {
-        if (width > 0 && height > 0) pad = PadLayout(width / dp, height / dp, safe[0], safe[1], safe[2], safe[3], gba, showPad)
+        if (width > 0 && height > 0) pad = PadLayout(width / dp, height / dp, safe[0], safe[1], safe[2], safe[3], gba, showPad, ds)
         invalidate()
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { release(); relayout() }
@@ -49,27 +54,33 @@ class PadView(c: Context) : View(c) {
     // ---- touch ----
     private val onDpad = HashSet<Int>()
     private val live = HashSet<Int>()
-    fun release() { live.clear(); onDpad.clear(); press(0) }
+    private fun lift() { if (pen >= 0) { pen = -1; onStylus(null) } }
+    fun release() { lift(); live.clear(); onDpad.clear(); press(0) }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex; val id = e.getPointerId(i)
         if (!showPad && e.actionMasked == MotionEvent.ACTION_DOWN) onWake()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) { live.clear(); onDpad.clear() }
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) { lift(); live.clear(); onDpad.clear() }
                 val x = e.getX(i) / dp; val y = e.getY(i) / dp
                 if (pad.keys[Key.MENU]?.has(x, y, 4f) == true) { release(); onMenu(); return true }
                 if (pad.keys[Key.FAST]?.has(x, y, 4f) == true) { fastOn = !fastOn; onFast(fastOn); return true }
-                live += id
-                if (pad.keys[Key.DPAD]?.has(x, y, 18f) == true) onDpad += id
+                if (pad.keys[Key.SWAP]?.has(x, y, 4f) == true) { onSwap(); return true }
+                val low = pad.lower
+                if (pad.keys[Key.DPAD]?.has(x, y, if (low == null) 18f else 8f) == true) { live += id; onDpad += id }
+                // Buttons come first where they overlap the touchscreen
+                else if (pen < 0 && low != null && low.has(x, y) && pad.at(x, y) == 0) pen = id
+                else live += id
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { release(); return true }
-            MotionEvent.ACTION_POINTER_UP -> { live -= id; onDpad -= id }
+            MotionEvent.ACTION_POINTER_UP -> { if (id == pen) lift(); live -= id; onDpad -= id }
         }
         var m = 0
         for (k in 0 until e.pointerCount) {
             val p = e.getPointerId(k)
-            if (p !in live) continue
             val x = e.getX(k) / dp; val y = e.getY(k) / dp
+            if (p == pen) onStylus(pad.stylus(x, y))
+            if (p !in live) continue
             m = m or if (p in onDpad) pad.keys[Key.DPAD]?.let { PadLayout.direction(x, y, it) } ?: 0 else pad.at(x, y)
         }
         press(m)
@@ -94,7 +105,15 @@ class PadView(c: Context) : View(c) {
     override fun onDraw(c: Canvas) {
         c.drawColor(0xFF121318.toInt())
         c.save(); c.scale(dp, dp)
-        frame?.let { image.isFilterBitmap = smooth; r.set(pad.screen.x, pad.screen.y, pad.screen.right, pad.screen.bottom); c.drawBitmap(it, null, r, image) }
+        frame?.let {
+            image.isFilterBitmap = smooth
+            val low = pad.lower
+            r.set(pad.screen.x, pad.screen.y, pad.screen.right, pad.screen.bottom)
+            if (low == null || it.height != 384) c.drawBitmap(it, null, r, image) else {
+                c.drawBitmap(it, topHalf, r, image)
+                r.set(low.x, low.y, low.right, low.bottom); c.drawBitmap(it, bottomHalf, r, image)
+            }
+        }
         val s = if (height >= width) 1f else strength
         for ((k, b) in pad.keys) {
             val on = k.mask != 0 && held and k.mask != 0
@@ -117,7 +136,12 @@ class PadView(c: Context) : View(c) {
                         fill.color = grey(if (held and m != 0) 255 else 140, maxOf(s, 0.6f)); c.drawPath(path, fill)
                     }
                 }
-                Key.A, Key.B -> { fill.color = if (on) grey(158, 0.95f) else tint(ACCENT, s * 0.9f); c.drawOval(r, fill); label(c, k.label, b, b.w * 0.36f, s) }
+                Key.A, Key.B, Key.X, Key.Y -> { fill.color = if (on) grey(158, 0.95f) else tint(ACCENT, s * 0.9f); c.drawOval(r, fill); label(c, k.label, b, b.w * 0.36f, s) }
+                Key.SWAP -> {
+                    ink.style = Paint.Style.STROKE; ink.strokeWidth = 2f; ink.color = grey(255, maxOf(s, 0.6f))
+                    c.drawRoundRect(b.cx - 8, b.cy - 11, b.cx + 8, b.cy - 1, 2f, 2f, ink); c.drawRoundRect(b.cx - 8, b.cy + 2, b.cx + 8, b.cy + 12, 2f, 2f, ink)
+                    ink.style = Paint.Style.FILL
+                }
                 Key.MENU -> { fill.color = grey(255, maxOf(s, 0.6f)); for (i in -1..1) c.drawRoundRect(b.cx - 10, b.cy + i * 6.5f - 1.2f, b.cx + 10, b.cy + i * 6.5f + 1.2f, 1.2f, 1.2f, fill) }
                 Key.FAST -> {
                     if (fastOn) { fill.color = tint(ACCENT, 1f); c.drawRoundRect(b.x + 3, b.y + 3, b.right - 3, b.bottom - 3, 12f, 12f, fill) }
@@ -158,6 +182,7 @@ class PadView(c: Context) : View(c) {
             if (action != AccessibilityNodeInfo.ACTION_CLICK) return false
             when (val k = Key.entries[id]) {
                 Key.MENU -> onMenu()
+                Key.SWAP -> onSwap()
                 Key.FAST -> { fastOn = !fastOn; onFast(fastOn) }
                 else -> if (k.mask != 0) { press(k.mask); postDelayed({ press(0) }, 120) }
             }
@@ -166,6 +191,8 @@ class PadView(c: Context) : View(c) {
         }
     }
     companion object {
+        private val topHalf = android.graphics.Rect(0, 0, 256, 192)
+        private val bottomHalf = android.graphics.Rect(0, 192, 256, 384)
         const val ACCENT = 0xD7493F
         private val arrows = listOf(Triple(UP, 0, -1), Triple(DOWN, 0, 1), Triple(LEFT, -1, 0), Triple(RIGHT, 1, 0))
     }

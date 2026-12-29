@@ -47,10 +47,18 @@ private fun Cheats(list: CheatList, back: () -> Unit, open: (Tool) -> Unit) {
         val m = list.match
         if (m == null) Row(Modifier.padding(inset).padding(16.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp); Text("Finding cheats for this game…", Modifier.padding(start = 14.dp)) }
         else {
-            val known = remember(m) { m.cheats.map { it.name }.toSet() }
-            val mine = list.sets.filter { it.name !in known }
+            val big = m.cheats.size > 150   // DS games can have thousands: a short list of the best, then folders
+            var folder by remember { mutableStateOf<String?>(null) }
+            val mine = list.sets.filter { it.name !in list.known }
             val groups = remember(m, q) { m.cheats.filter { q.isBlank() || (it.name + " " + it.help + " " + it.group).contains(q.trim(), true) }.groupBy { it.group }.toList().sortedBy { it.first == PUBLISHED } }
-            Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding()).imePadding()) {
+            val open1 = folder
+            if (open1 != null) {
+                androidx.activity.compose.BackHandler { folder = null }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = inset) {
+                    item { TextButton({ folder = null }, Modifier.padding(horizontal = 4.dp)) { Text("All kinds of cheat") }; Heading(open1) }
+                    items(groups.firstOrNull { it.first == open1 }?.second.orEmpty(), key = { it.name }) { CheatRow(list, it) }
+                }
+            } else Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding()).imePadding()) {
                 if (m.cheats.isNotEmpty()) SearchBox(q, "Search cheats") { q = it }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = inset.calculateBottomPadding() + 16.dp)) {
                     if (q.isBlank()) {
@@ -65,9 +73,20 @@ private fun Cheats(list: CheatList, back: () -> Unit, open: (Tool) -> Unit) {
                             })
                         }
                     }
-                    for ((g, cs) in groups) {
+                    if (big && q.isBlank()) {
+                        val on = m.cheats.filter(list::isOn); val best = m.cheats.filter { it.useful > 0 }.sortedBy { it.useful }
+                        if (on.isNotEmpty()) { item { Heading("Switched on") }; items(on, key = { "on:" + it.name }) { CheatRow(list, it) } }
+                        if (best.isNotEmpty()) { item { Heading("Most useful"); Hint("Where it says Press, the cheat waits until you press those buttons in the game.") }; items(best, key = { "best:" + it.name }) { CheatRow(list, it) } }
+                        item { Heading("Everything") }
+                        items(groups, key = { "g:" + it.first }) { (g, cs) -> ListItem({ Text(g) }, Modifier.clickable { folder = g }, trailingContent = { Text("${cs.size}") }) }
+                        item { Hint("These come from public code lists. Nobody has checked every one, so make a save state before trying a new one.") }
+                    } else if (big) {
+                        val found = groups.flatMap { it.second }
+                        items(found.take(200), key = { "f:" + it.name }) { CheatRow(list, it, true) }
+                        if (found.size > 200) item { Hint("Showing the first 200 of ${found.size}. Type more to narrow it down.") }
+                    } else for ((g, cs) in groups) {
                         item(key = "h:$g") { Heading(g); if (g == PUBLISHED) Hint("These come from public code lists. They load in the engine, but nobody has checked what each one does, so make a save state first.") }
-                        items(cs, key = { g + ":" + it.name }) { ch -> Switched(ch.name, list.isOn(ch), ch.help) { list.toggle(ch) } }
+                        items(cs, key = { g + ":" + it.name }) { CheatRow(list, it) }
                     }
                     if (groups.isEmpty() && q.isNotBlank()) item { Hint("No cheats match \"$q\".") }
                 }
@@ -75,6 +94,9 @@ private fun Cheats(list: CheatList, back: () -> Unit, open: (Tool) -> Unit) {
         }
     }
 }
+
+@Composable
+private fun CheatRow(list: CheatList, c: Cheat, showGroup: Boolean = false) = Switched(c.name, list.isOn(c), listOf(if (showGroup) c.group else "", c.help).filter { it.isNotEmpty() }.joinToString(" · ")) { list.toggle(c) }
 
 @Composable
 private fun ItemPicker(list: CheatList, back: () -> Unit) {
@@ -118,7 +140,7 @@ private fun OwnCode(list: CheatList, back: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(inset).imePadding().padding(16.dp), Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
             OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Code") }, minLines = 5, maxLines = 10, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
-            Text("Paste it as you found it. GameShark, Action Replay, Code Breaker and Game Genie codes are recognised for you.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Paste it as you found it. " + if (list.rom.isDs) "DS games use Action Replay codes: pairs of 8 letters and numbers." else "GameShark, Action Replay, Code Breaker and Game Genie codes are recognised for you.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button({ if (list.take(CheatEngine.addOwn(list.sets, name, code, list.rom.system))) back() }, enabled = code.isNotBlank()) { Text("Add code") }
         }
     }

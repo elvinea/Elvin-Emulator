@@ -33,6 +33,35 @@ F(jlong, open)(JNIEnv* v, jclass c, jbyteArray rom, jbyteArray save) {
 	free(r); free(s);
 	return (intptr_t) e;
 }
+F(jlong, openFile)(JNIEnv* v, jclass c, jbyteArray path, jbyteArray save) {
+	size_t n, m;
+	char *p = copy(v, path, &n), *s = copy(v, save, &m);
+	EmuCore* e = emu_open_file(p, s, 48000);
+	free(p); free(s);
+	return (intptr_t) e;
+}
+// The first 512 bytes of a DS game, or NULL when it's something else.
+F(jbyteArray, dsHeader)(JNIEnv* v, jclass c, jbyteArray path) {
+	size_t n;
+	uint8_t head[512];
+	char* p = copy(v, path, &n);
+	int k = emu_identify(p, head);
+	free(p);
+	return k == 3 ? bytes(v, head, 512) : NULL;
+}
+F(jboolean, isDs)(JNIEnv* v, jclass c, jlong h) { return emu_is_ds(E(h)); }
+F(void, touch)(JNIEnv* v, jclass c, jlong h, jboolean down, jint x, jint y) { emu_touch(E(h), down, x, y); }
+F(void, blow)(JNIEnv* v, jclass c, jlong h, jint n) { emu_blow(E(h), n); }
+F(void, shutLid)(JNIEnv* v, jclass c, jlong h, jint n) { emu_shut_lid(E(h), n); }
+F(void, flush)(JNIEnv* v, jclass c, jlong h) { emu_flush(E(h)); }
+F(jbyteArray, inflate)(JNIEnv* v, jclass c, jbyteArray d, jint size) {
+	size_t n;
+	char* p = copy(v, d, &n);
+	void* o = emu_inflate(p, n, size);
+	jbyteArray a = bytes(v, o, size);
+	free(p); emu_free(o);
+	return a;
+}
 F(void, close)(JNIEnv* v, jclass c, jlong h) { emu_close(E(h)); }
 F(void, reset)(JNIEnv* v, jclass c, jlong h) { emu_reset(E(h)); }
 F(jdouble, fps)(JNIEnv* v, jclass c, jlong h) { return emu_fps(E(h)); }

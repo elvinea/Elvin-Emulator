@@ -2,10 +2,18 @@ package com.elvinea.emulator
 
 import android.graphics.Bitmap
 
-/** The C engine: mGBA plus the cheat library's JavaScript. Text crosses as UTF-8 bytes. */
+/** The C engine: mGBA, melonDS and the cheat library's JavaScript. Text crosses as UTF-8 bytes. */
 object Native {
     init { System.loadLibrary("emulator") }
     @JvmStatic external fun open(rom: ByteArray, savePath: ByteArray): Long
+    @JvmStatic external fun openFile(path: ByteArray, savePath: ByteArray): Long
+    @JvmStatic external fun dsHeader(path: ByteArray): ByteArray?
+    @JvmStatic external fun isDs(h: Long): Boolean
+    @JvmStatic external fun touch(h: Long, down: Boolean, x: Int, y: Int)
+    @JvmStatic external fun blow(h: Long, frames: Int)
+    @JvmStatic external fun shutLid(h: Long, frames: Int)
+    @JvmStatic external fun flush(h: Long)
+    @JvmStatic external fun inflate(data: ByteArray, size: Int): ByteArray?
     @JvmStatic external fun close(h: Long)
     @JvmStatic external fun reset(h: Long)
     @JvmStatic external fun fps(h: Long): Double

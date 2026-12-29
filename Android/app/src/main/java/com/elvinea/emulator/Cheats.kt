@@ -8,7 +8,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-class Cheat(val name: String, val group: String, val help: String, val json: JSONObject)
+/** [useful] is 0 for ordinary cheats, otherwise its place in the "Most useful" list. */
+class Cheat(val name: String, val group: String, val help: String, val useful: Int, val json: JSONObject)
 /** One entry in the game's mGBA .cheats file. */
 data class CheatSet(val name: String, val on: Boolean, val type: String, val lines: List<String>) {
     fun json() = JSONObject().put("n", name).put("on", on).put("t", type).put("l", JSONArray(lines))
@@ -24,6 +25,18 @@ object CheatEngine {
         if (ready) return
         fun a(n: String) = c.assets.open(n).use { it.readBytes() }
         ready = Native.jsStart(a("cheatlib.js"), a("cheatapp.js"), a("cheats.json"))
+        dsFile = a("cheats-ds.bin")
+    }
+    private var dsFile: ByteArray? = null
+    /** Finds this game's chunk in cheats-ds.bin and unpacks just that. */
+    private fun dsCheats(info: JSONObject) {
+        val f = dsFile ?: return
+        fun u32(o: Int) = (0..3).fold(0) { a, i -> a or ((f[o + i].toInt() and 0xFF) shl (8 * i)) }
+        fun unpack(at: Int, n: Int, size: Int) = Native.inflate(f.copyOfRange(at, at + n), size)?.let { String(it) }
+        val index = unpack(8, u32(0), u32(4)) ?: return
+        val k = JSONTokener(call("dsPick", index, info.getString("code"), info.getString("rev")) ?: return).nextValue() as? JSONObject ?: return
+        val a = k.getJSONArray("at")
+        info.put("ds", unpack(8 + u32(0) + a.getInt(0), a.getInt(1), a.getInt(2)) ?: return).put("dsTitle", k.getString("title")).put("dsExact", k.getBoolean("exact"))
     }
     @Synchronized private fun call(f: String, vararg a: Any): String? = Native.jsCall(f.toByteArray(), JSONArray(a.toList()).toString().toByteArray())?.let { String(it) }
     private fun text(s: List<CheatSet>) = JSONArray(s.map { it.json() }).toString()
@@ -33,10 +46,11 @@ object CheatEngine {
         val info = JSONObject(rom.info as Map<*, *>)
         val at = JSONArray(call("probes", info.toString()) ?: "[]")
         info.put("probe", JSONArray((0 until at.length()).map { rom.half(at.getInt(it)) }))
+        if (rom.isDs) dsCheats(info)
         val o = JSONObject(call("match", info.toString()) ?: return null)
         fun named(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { Named(it.getInt(0), it.getString(1)) } } }
         val cs = o.getJSONArray("cheats")
-        return CheatMatch(o.getString("kind"), o.getString("note"), (0 until cs.length()).map { i -> cs.getJSONObject(i).let { Cheat(it.getString("n"), it.getString("c"), it.optString("d"), it) } },
+        return CheatMatch(o.getString("kind"), o.getString("note"), (0 until cs.length()).map { i -> cs.getJSONObject(i).let { Cheat(it.getString("n"), it.getString("c"), it.optString("d"), it.optInt("p"), it) } },
             named("items"), named("species"), o.getInt("itemMax"), o.getBoolean("wildLevel"), o.getString("wildHelp"))
     }
     fun parse(t: String, sys: String): List<CheatSet>? = try { call("parse", t, sys)?.let { sets(JSONArray(it)) } } catch (e: Exception) { null }
@@ -57,6 +71,7 @@ object CheatEngine {
 class CheatList(val game: Game, val rom: Rom) {
     var sets by mutableStateOf(emptyList<CheatSet>()); private set
     var match by mutableStateOf<CheatMatch?>(null)
+    val known by lazy { match?.cheats.orEmpty().map { it.name }.toSet() }
     var error by mutableStateOf<String?>(null)
     var changed: ((String) -> Unit)? = null
     /** False if an existing file couldn't be read, so it is never overwritten by accident. */

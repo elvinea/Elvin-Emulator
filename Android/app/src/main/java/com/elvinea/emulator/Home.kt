@@ -201,6 +201,7 @@ private fun Repos(back: () -> Unit, open: (SavedRepo) -> Unit) {
                     else if (key.isNotBlank() && !Keys.write(c, r.id, key.trim())) problem = "The key couldn't be stored, so the repo wasn't added."
                     else { if (repos.none { it.id == r.id }) { repos = repos + r; SavedRepo.store(c, repos) }; open(r) }
                 }, Modifier.padding(16.dp, 8.dp), enabled = link.isNotBlank()) { Text("Add repo") }
+                Hint("For files over 25 MB, attach them to a Release in the repo. The app finds those too.")
                 Hint("Games are copied onto this phone, so you can delete the repo afterwards and they'll still play.")
                 Hint("For a private repo, make a key on GitHub: Settings, Developer settings, Fine-grained tokens. Choose only that repo, with Contents: Read-only. It's stored encrypted on this phone.")
             }
@@ -223,6 +224,10 @@ private fun RepoFiles(repo: SavedRepo, back: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var hasKey by remember { mutableStateOf(Keys.read(c, repo.id).isNotEmpty()) }
     var tick by remember { mutableIntStateOf(0) }
+    var done by remember { mutableFloatStateOf(0f) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    // A sleeping phone would cut a big download off
+    DisposableEffect(copying != null) { view.keepScreenOn = copying != null; onDispose { view.keepScreenOn = false } }
     fun remote() = GameRepo(repo, Keys.read(c, repo.id))
     fun check() { if (!busy) scope.launch {
         busy = true; error = null
@@ -232,8 +237,8 @@ private fun RepoFiles(repo: SavedRepo, back: () -> Unit) {
     fun copy(files: List<RepoFile>) { if (!busy) scope.launch {
         busy = true; error = null
         for (f in files) {
-            copying = f.name
-            val r = withContext(Dispatchers.IO) { runCatching { Folders.forFile(f.name)!!.writeSafely(remote().download(f)); CopyLog.done(c, f) } }
+            copying = f.name; done = 0f
+            val r = withContext(Dispatchers.IO) { runCatching { Folders.forFile(f.name)!!.replaceWith { t -> remote().download(f, t) { done = it } }; CopyLog.done(c, f) } }
             tick++
             if (r.isFailure) { error = (r.exceptionOrNull() as? Problem)?.message ?: "${f.name} couldn't be saved. Check the phone has free space."; break }
         }
@@ -249,11 +254,12 @@ private fun RepoFiles(repo: SavedRepo, back: () -> Unit) {
                 val states = tick.let { l.files.associateWith { CopyLog.status(c, it) } }
                 val waiting = l.files.filter { states[it] != Copied.HERE }
                 if (l.isPublic) item { Card2("This repo is public, so anyone can download what's in it. If these are your games, make it private on GitHub and add an access key here.", true) }
-                if (l.files.isEmpty()) item { Card2("There are no games in this repo yet. It looks for .gba, .gb, .gbc and .zip files, plus .sav and .cheats.", false) }
+                if (l.files.isEmpty()) item { Card2("There are no games in this repo yet. It looks for .gba, .gb, .gbc, .nds and .zip files, here and in its Releases, plus .sav and .cheats.", false) }
                 if (waiting.isNotEmpty()) item { Button({ copy(waiting) }, Modifier.fillMaxWidth().padding(16.dp, 10.dp), enabled = !busy) { Text((if (waiting.size == 1) "Copy 1 new file" else "Copy ${waiting.size} new files") + " (${size(waiting.sumOf { it.size })})") } }
                 items(l.files, key = { it.path }) { f ->
                     ListItem({ Text(if (Game.isGame(f.name)) Game(f.name).title else f.name) }, supportingContent = { Text(size(f.size)) }, trailingContent = {
-                        if (copying == f.name) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        if (copying == f.name && f.size > 5_000_000) Text("${(done * 100).toInt()}%")
+                        else if (copying == f.name) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                         else if (states[f] == Copied.HERE) Icon(Icons.Default.Check, "On this phone", tint = Color(0xFF3FA267))
                         else FilledTonalButton({ copy(listOf(f)) }, enabled = !busy) { Text(if (states[f] == Copied.NEW) "Copy" else "Update") }
                     })
@@ -299,6 +305,8 @@ private fun SettingsPage(back: () -> Unit) {
                 Heading("About")
                 ListItem({ Text("Version") }, trailingContent = { Text(LocalContext.current.let { it.packageManager.getPackageInfo(it.packageName, 0).versionName ?: "" }) })
                 TextButton({ web.openUri("https://github.com/mgba-emu/mgba") }, Modifier.padding(horizontal = 4.dp)) { Text("mGBA 0.10.5 by Jeffrey Pfau (MPL 2.0)") }
+                TextButton({ web.openUri("https://github.com/melonDS-emu/melonDS") }, Modifier.padding(horizontal = 4.dp)) { Text("melonDS 1.1 by Arisotura and team (GPL 3)") }
+                TextButton({ web.openUri("https://github.com/elvinea/Elvin-Emulator") }, Modifier.padding(horizontal = 4.dp)) { Text("This app's source code (GPL 3)") }
                 TextButton({ web.openUri("https://github.com/libretro/libretro-database") }, Modifier.padding(horizontal = 4.dp)) { Text("Published codes: libretro database") }
                 Hint("Uninstalling the app deletes its games and saves.")
             }

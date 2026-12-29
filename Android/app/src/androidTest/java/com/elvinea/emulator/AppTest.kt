@@ -48,6 +48,28 @@ class AppTest {
         e.speed = 3; e.play(); SystemClock.sleep(300); e.reset(); e.close(); e.close(); e.keys(1)
         assertTrue(g.save.length() >= 32768)
     }
+    private fun putDs(name: String, code: String = "TEST") = Game(name).also { g -> g.path.writeBytes(c.assets.open("testrom.nds").use { it.readBytes() }.also { code.toByteArray().copyInto(it, 0x0C) }); g.cheatFile.delete(); g.save.delete(); File(Folders.states, g.base).deleteRecursively() }
+    @Test fun dsPlaysTouchesSavesAndLoads() {
+        val g = putDs("DS Engine Test.nds"); val r = Rom.load(g); assertTrue(r.isDs); assertEquals("TEST", r.info["code"])
+        val e = Emulator.open(g, r, "", true)!!
+        var n = 0; var last: Bitmap? = null
+        e.onFrame = { n++; last = it }
+        e.play(); SystemClock.sleep(4000); println("FRAMES DS in 4s: $n speed ${e.measured}")
+        assertTrue("only $n frames", n > 60); assertEquals(256, last!!.width); assertEquals(384, last!!.height)
+        fun px() = last!!.getPixel(9, 300)
+        assertTrue("%08X".format(px()), px() and 0xFF > 200)
+        e.touch(0.5f to 0.5f); SystemClock.sleep(900); assertTrue("touch %08X".format(px()), px() shr 8 and 0xFF > 200); e.touch(null); SystemClock.sleep(900); assertTrue(px() and 0xFF > 200)
+        e.keys(Key.A.mask); SystemClock.sleep(500); e.pause(); assertTrue(g.save.length() > 100)
+        assertTrue(e.save(g.slot("1"))); assertEquals(192, g.slot("1").picture()!!.height); assertTrue(e.load(g.slot("1")))
+        e.play(); SystemClock.sleep(200); e.reset(); e.close()
+    }
+    @Test fun dsCheats() {
+        CheatEngine.start(c)
+        val g = putDs("DS Cheat Test.nds", "CPUE"); val l = CheatList(g, Rom.load(g)); val m = CheatEngine.match(l.rom)!!; l.match = m
+        assertTrue(m.cheats.size > 1500 && m.note.isEmpty()); val w = m.cheats.first { it.name == "Walk Through Walls" }; assertEquals("Press R+B or L+B", w.help); assertTrue(w.useful > 0)
+        l.toggle(w); assertTrue(l.take(CheatEngine.addOwn(l.sets, "Mine", "02000000 00000001", "NDS"))); assertFalse(l.take(CheatEngine.addOwn(l.sets, "Bad", "02000000", "NDS")))
+        assertEquals(setOf("Mine", "Walk Through Walls"), CheatList(g, l.rom).sets.map { it.name }.toSet())
+    }
     @Test fun badFiles() {
         val g = Game("junk.zip"); g.path.writeBytes(byteArrayOf(0x50, 0x4B, 3, 4, 0, 0))
         assertThrows(Problem::class.java) { Rom.load(g) }; assertThrows(Problem::class.java) { Rom.load(Game("missing.gba")) }
@@ -79,25 +101,29 @@ class AppTest {
             val r = s.getInputStream().bufferedReader(); val path = r.readLine().split(" ")[1]; var auth = ""
             while (true) { val h = r.readLine(); if (h.isNullOrEmpty()) break; if (h.startsWith("Authorization", true)) auth = h.substringAfter(": ") }
             val (code, body) = when {
+                path == "/storage" -> if (auth.isEmpty()) 200 to game else 500 to ByteArray(0)   // the key must not follow the redirect
                 auth.isEmpty() || gone -> 404 to ByteArray(0)
                 auth != "Bearer good" -> 401 to ByteArray(0)
                 path == "/repos/me/games" -> 200 to """{"private":true,"default_branch":"main"}""".toByteArray()
                 path.startsWith("/repos/me/games/git/trees/main") -> 200 to """{"tree":[{"path":"gba","type":"tree","sha":"0"},{"path":"gba/My Game.gba","type":"blob","sha":"$sha","size":${game.size}},{"path":"README.md","type":"blob","sha":"1","size":3},{"path":"big.zip","type":"blob","sha":"2","size":999999999}],"truncated":false}""".toByteArray()
+                path.startsWith("/repos/me/games/releases?") -> 200 to """[{"assets":[{"id":5,"name":"Big.Game.nds","size":${game.size},"digest":"sha256:${java.security.MessageDigest.getInstance("SHA-256").digest(game).joinToString("") { "%02x".format(it) }}","updated_at":"x","state":"uploaded"},{"id":6,"name":"Bad.nds","size":${game.size},"digest":"sha256:00"}]}]""".toByteArray()
+                path == "/repos/me/games/releases/assets/5" || path == "/repos/me/games/releases/assets/6" -> 302 to ByteArray(0)
                 path == "/repos/me/empty" -> 200 to """{"private":false,"default_branch":"main"}""".toByteArray()
                 path.startsWith("/repos/me/empty/git/trees") -> 409 to ByteArray(0)
                 path.startsWith("/repos/me/games/git/blobs/") -> 200 to game
                 else -> 404 to ByteArray(0)
             }
-            s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(body); flush() }
+            s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n${if (code == 302) "Location: http://localhost:${srv.localPort}/storage\r\n" else ""}\r\n".toByteArray()); write(body); flush() }
         } } catch (e: java.io.IOException) {} }
         val at = "http://127.0.0.1:${srv.localPort}"
         fun repo(n: String, k: String) = GameRepo(SavedRepo("me", n), k, at)
         fun says(part: String, f: () -> Unit) = assertTrue(assertThrows(Problem::class.java) { f() }.message!!.contains(part))
-        val l = repo("games", "good").list(); assertFalse(l.isPublic); assertEquals(listOf("My Game.gba"), l.files.map { it.name })
-        val f = l.files[0]; val g = Game(f.name); g.path.delete()
-        assertEquals(Copied.NEW, CopyLog.status(c, f)); Folders.forFile(f.name)!!.writeSafely(repo("games", "good").download(f)); CopyLog.done(c, f)
+        val l = repo("games", "good").list(); assertFalse(l.isPublic); assertEquals(listOf("Bad.nds", "Big.Game.nds", "My Game.gba"), l.files.map { it.name })
+        val out = File(c.cacheDir, "big.bin"); var p = 0f; repo("games", "good").download(l.files[1], out) { p = it }; assertArrayEquals(game, out.readBytes()); assertEquals(1f, p); says("one piece") { repo("games", "good").download(l.files[0], out) }
+        val f = l.files[2]; val g = Game(f.name); g.path.delete()
+        assertEquals(Copied.NEW, CopyLog.status(c, f)); Folders.forFile(f.name)!!.replaceWith { repo("games", "good").download(f, it) }; CopyLog.done(c, f)
         assertEquals(Copied.HERE, CopyLog.status(c, f)); assertEquals(Copied.CHANGED, CopyLog.status(c, f.copy(sha = "new")))
-        says("one piece") { repo("games", "good").download(f.copy(sha = "bad")) }
+        says("one piece") { repo("games", "good").download(f.copy(sha = "bad"), out) }
         says("access key") { repo("games", "old").list() }; says("private or deleted") { repo("games", "").list() }; says("empty") { repo("empty", "good").list() }
         gone = true; says("deleted") { repo("games", "good").list() }
         assertTrue(Game.all().contains(g)); assertEquals("GBA", Rom.load(g).system)
@@ -150,6 +176,12 @@ class AppTest {
         touch(s, Key.MENU); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Restart game")); ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         tap("Back to games"); await(hasContentDescription("More for Kanto Demo")); shot("10-games-after")
         assertTrue(Game("Kanto Demo.gba").auto.exists)
+        ui.onAllNodesWithText("Sinnoh Demo")[0].performClick(); await(hasTestTag("pad")); SystemClock.sleep(3000); shot("20-ds")
+        assertEquals(Key.X.mask, touch(s, Key.X)); touch(s, Key.SWAP); shot("21-ds-big-bottom")
+        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }; SystemClock.sleep(2500); shot("22-ds-sideways-big"); touch(s, Key.SWAP); touch(s, Key.SWAP); shot("23-ds-sideways")
+        s.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }; SystemClock.sleep(2500)
+        touch(s, Key.MENU); await(hasText("Blow into the microphone")); shot("24-ds-menu"); tap("Cheats"); await(hasText("Most useful")); shot("25-ds-cheats")
+        ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Keep playing")); repeat(3) { ui.onNode(hasScrollAction()).performTouchInput { swipeUp() } }; tap("Back to games"); await(hasContentDescription("Add games")); shot("26-games-ds")
         ui.onNodeWithContentDescription("Add games").performClick(); tap("Copy from a repo"); await(hasText("Add repo")); shot("11-repos")
         ui.onNodeWithContentDescription("Back").performClick()
         await(hasContentDescription("Settings")); ui.onNodeWithContentDescription("Settings").performClick(); shot("12-settings")

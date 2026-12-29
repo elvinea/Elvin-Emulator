@@ -6,7 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -37,7 +37,8 @@ data class SavedRepo(val owner: String, val name: String) {
     }
 }
 
-data class RepoFile(val path: String, val size: Long, val sha: String) { val name get() = path.substringAfterLast('/') }
+/** [sha] is git's fingerprint for a file in the repo. For a file attached to a Release it's the id and upload time. */
+data class RepoFile(val path: String, val size: Long, val sha: String, val asset: Long? = null, val sha256: String? = null) { val name get() = path.substringAfterLast('/') }
 class RepoListing(val files: List<RepoFile>, val isPublic: Boolean, val truncated: Boolean)
 
 /** Reads games from a GitHub repo. It never changes anything in the repo. */
@@ -46,26 +47,62 @@ class GameRepo(private val repo: SavedRepo, private val token: String, private v
         val info = JSONObject(String(get("")))
         val branch = info.getString("default_branch").split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val (files, cut) = parseTree(String(get("/git/trees/$branch?recursive=1", empty = true)))
-        return RepoListing(files, !info.getBoolean("private"), cut)
+        val have = files.map { it.name.lowercase() }.toSet()
+        val big = parseReleases(String(get("/releases?per_page=100"))).filter { it.name.lowercase() !in have }
+        return RepoListing((files + big).sortedBy { it.name.lowercase() }, !info.getBoolean("private"), cut)
     }
-    fun download(f: RepoFile): ByteArray {
-        val d = get("/git/blobs/${f.sha}", raw = true)
-        if (blobSha(d) != f.sha) throw Problem("${f.name} didn't arrive in one piece. Try again.")
-        return d
-    }
-    private fun get(path: String, raw: Boolean = false, empty: Boolean = false): ByteArray {
-        val c: HttpURLConnection
-        val code: Int
+    /** Downloads straight into a file, however big, and checks every byte arrived. */
+    fun download(f: RepoFile, to: File, progress: (Float) -> Unit = {}) {
+        val room = to.absoluteFile.parentFile?.usableSpace ?: Long.MAX_VALUE
+        if (room < f.size + 50_000_000) throw Problem("There isn't enough free space on this phone for ${f.name}.")
+        val git = MessageDigest.getInstance("SHA-1").apply { update("blob ${f.size}\u0000".toByteArray()) }
+        val sha = MessageDigest.getInstance("SHA-256")
+        var n = 0L
+        val c = if (f.asset != null) open("/releases/assets/${f.asset}", "application/octet-stream") else open("/git/blobs/${f.sha}", "application/vnd.github.raw+json")
         try {
-            c = URL("$api/repos/${repo.owner}/${repo.name}$path").openConnection() as HttpURLConnection
-            c.connectTimeout = 20000; c.readTimeout = 60000; c.useCaches = false
-            c.setRequestProperty("Accept", if (raw) "application/vnd.github.raw+json" else "application/vnd.github+json")
-            c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            c.setRequestProperty("User-Agent", "elvin-emulator")
-            if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
-            code = c.responseCode
-            if (code == 200) return c.inputStream.use { i -> ByteArrayOutputStream().also { i.copyTo(it) }.toByteArray() }
+            c.inputStream.use { i -> to.outputStream().use { o ->
+                val b = ByteArray(1 shl 18)
+                while (true) {
+                    val k = i.read(b); if (k < 0) break
+                    o.write(b, 0, k); (if (f.asset == null) git else sha).update(b, 0, k)
+                    n += k; if (f.size > 0) progress((n.toFloat() / f.size).coerceAtMost(1f))
+                }
+                o.fd.sync()
+            } }
+        } catch (e: IOException) {
+            throw Problem(if (to.absoluteFile.parentFile!!.usableSpace < 1_000_000) "This phone is full." else "The connection dropped while copying ${f.name}. Try again.")
+        } finally { c.disconnect() }
+        fun hex(d: ByteArray) = d.joinToString("") { "%02x".format(it) }
+        val ok = n == f.size && if (f.asset == null) hex(git.digest()) == f.sha else f.sha256 == null || hex(sha.digest()) == f.sha256
+        if (!ok) throw Problem("${f.name} didn't arrive in one piece. Try again.")
+    }
+    private fun get(path: String, empty: Boolean = false): ByteArray = open(path, "application/vnd.github+json", empty).let { c ->
+        try { c.inputStream.use { it.readBytes() } } catch (e: IOException) { throw Problem("Couldn't reach GitHub. Check your connection.") } finally { c.disconnect() }
+    }
+    private fun open(path: String, accept: String, empty: Boolean = false): HttpURLConnection {
+        var url = URL("$api/repos/${repo.owner}/${repo.name}$path")
+        val home = url.host
+        var code = 0
+        lateinit var c: HttpURLConnection
+        try {
+            for (hop in 0..5) {
+                c = url.openConnection() as HttpURLConnection
+                c.connectTimeout = 20000; c.readTimeout = 60000; c.useCaches = false; c.instanceFollowRedirects = false
+                c.setRequestProperty("Accept", accept)
+                c.setRequestProperty("User-Agent", "elvin-emulator")
+                // GitHub hands big files over to a storage server. The access key must not go with them.
+                if (url.host == home) {
+                    c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
+                }
+                code = c.responseCode
+                if (code !in listOf(301, 302, 303, 307, 308)) break
+                val next = URL(url, c.getHeaderField("Location") ?: break)
+                if (next.protocol != "https" && !api.startsWith("http://127")) break
+                c.disconnect(); url = next
+            }
         } catch (e: IOException) { throw Problem("Couldn't reach GitHub. Check your connection.") }
+        if (code == 200) return c
         throw Problem(when {
             code == 409 && empty -> "The repo is empty. Upload your games to it, then try again."
             code == 401 -> "GitHub didn't accept the access key. It may have expired, so make a new one and paste it in."
@@ -83,6 +120,13 @@ class GameRepo(private val repo: SavedRepo, private val token: String, private v
                 .filter { Folders.forFile(it.name) != null && seen.add(it.name.lowercase()) }
                 .sortedBy { it.name.lowercase() }
             return files to o.optBoolean("truncated")
+        }
+        /** Files attached to Releases, which is where games over GitHub's 100 MB limit go. */
+        fun parseReleases(json: String): List<RepoFile> {
+            val a = JSONArray(json); val seen = HashSet<String>()
+            return (0 until a.length()).map { a.getJSONObject(it).getJSONArray("assets") }.flatMap { l -> (0 until l.length()).map(l::getJSONObject) }
+                .filter { it.optString("state", "uploaded") == "uploaded" && Folders.forFile(it.getString("name")) != null && seen.add(it.getString("name").lowercase()) }
+                .map { RepoFile(it.getString("name"), it.getLong("size"), "release:${it.getLong("id")}:${it.optString("updated_at")}", it.getLong("id"), if (it.isNull("digest")) null else it.optString("digest").takeIf { d -> d.startsWith("sha256:") }?.drop(7)) }
         }
         /** The same fingerprint git uses, so a cut-off or altered download is always caught. */
         fun blobSha(d: ByteArray): String = MessageDigest.getInstance("SHA-1").run { update("blob ${d.size}\u0000".toByteArray()); update(d); digest() }.joinToString("") { "%02x".format(it) }

@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 
 enum class Key(val mask: Int, val label: String, val spoken: String) {
     A(1, "A", "A button"), B(2, "B", "B button"), SELECT(4, "SELECT", "Select"), START(8, "START", "Start"),
-    R(256, "R", "R button"), L(512, "L", "L button"), DPAD(0, "", "Direction pad"), FAST(0, "", "Fast forward"), MENU(0, "", "Game menu")
+    R(256, "R", "R button"), L(512, "L", "L button"), X(1024, "X", "X button"), Y(2048, "Y", "Y button"), DPAD(0, "", "Direction pad"), FAST(0, "", "Fast forward"), MENU(0, "", "Game menu"), SWAP(0, "", "Change screen sizes")
 }
 const val RIGHT = 16; const val LEFT = 32; const val UP = 64; const val DOWN = 128
 
@@ -23,10 +23,13 @@ data class Box(val x: Float, val y: Float, val w: Float, val h: Float) {
 }
 
 /** Where the picture and buttons go, in dp. Pure maths, so the tests can check every phone size. */
-class PadLayout(w: Float, h: Float, left: Float, top: Float, right: Float, bottom: Float, gba: Boolean, pad: Boolean = true) {
+class PadLayout(w: Float, h: Float, left: Float, top: Float, right: Float, bottom: Float, gba: Boolean, pad: Boolean = true, ds: Int = -1) {
     val screen: Box
+    /** The DS's touchscreen. null for the other consoles. */
+    var lower: Box? = null; private set
     val keys = LinkedHashMap<Key, Box>()
-    init {
+    /* [ds] is -1 for other consoles, otherwise 0 equal screens, 1 the bottom one bigger, 2 the top one bigger. */
+    init { if (ds >= 0) screen = twoScreens(w, h, left, top, right, bottom, pad, ds) else {
         val ratio = if (gba) 240f / 160 else 160f / 144
         fun mid(x: Float, y: Float, bw: Float, bh: Float) = Box(x - bw / 2, y - bh / 2, bw, bh)
         fun fit(b: Box): Box { val fw = min(b.w, b.h * ratio); return mid(b.cx, b.cy, fw, fw / ratio) }
@@ -71,13 +74,65 @@ class PadLayout(w: Float, h: Float, left: Float, top: Float, right: Float, botto
                 keys[Key.START] = mid(x1 - 12 - ab, y1 - 26, 80f, 42f)
             }
         }
+    } }
+
+    private fun twoScreens(w: Float, h: Float, left: Float, top: Float, right: Float, bottom: Float, pad: Boolean, mode: Int): Box {
+        fun mid(x: Float, y: Float, bw: Float, bh: Float) = Box(x - bw / 2, y - bh / 2, bw, bh)
+        fun diamond(x: Float, y: Float, s: Float) {
+            val b = s * 0.36f; val o = s * 0.32f
+            keys[Key.A] = mid(x + o, y, b, b); keys[Key.Y] = mid(x - o, y, b, b)
+            keys[Key.X] = mid(x, y - o, b, b); keys[Key.B] = mid(x, y + o, b, b)
+        }
+        val aw = w - left - right; val ah = h - top - bottom; val x1 = w - right; val c = (left + x1) / 2
+        if (h >= w) {
+            val bar = 50f; val padH = if (pad) 210f else 0f
+            keys[Key.MENU] = mid(left + 34, top + bar / 2, 46f, 46f)
+            keys[Key.SWAP] = mid(c, top + bar / 2, 46f, 46f)
+            keys[Key.FAST] = mid(x1 - 34, top + bar / 2, 46f, 46f)
+            val room = ah - bar - padH - 2
+            val big = min(w * 0.75f, if (mode == 0) room / 2 else room * 0.64f); val small = min(big, room - big)
+            val h1 = if (mode == 1) small else big; val h2 = if (mode == 1) big else small
+            lower = Box((w - h2 / 0.75f) / 2, top + bar + h1 + 2, h2 / 0.75f, h2)
+            if (pad) {
+                val foot = h - bottom - 12; val d = min(140f, aw * 0.37f); val m = foot - 72
+                keys[Key.L] = Box(left + 12, foot - 194, aw * 0.27f, 40f)
+                keys[Key.R] = Box(x1 - 12 - aw * 0.27f, foot - 194, aw * 0.27f, 40f)
+                keys[Key.DPAD] = mid(left + 10 + d / 2, m, d, d)
+                diamond(x1 - 8 - d / 2, m, d)
+                val gap = min(76f, aw - 2 * d - 26)
+                keys[Key.SELECT] = mid(c, m - 25, gap, 42f)
+                keys[Key.START] = mid(c, m + 25, gap, 42f)
+            }
+            return Box((w - h1 / 0.75f) / 2, top + bar, h1 / 0.75f, h1)
+        }
+        val big = min(h * 4 / 3, aw * (if (mode == 0) 0.5f else 0.64f)); val small = min(big, aw - big)
+        val w1 = if (mode == 1) small else big; val w2 = if (mode == 1) big else small
+        val x = c - (w1 + w2) / 2
+        lower = Box(x + w1, 0f, w2, w2 * 0.75f)
+        val foot = h - bottom - 8; val d = min(136f, h * 0.40f); val row = foot - 20
+        val sel = min(70f, max(44f, (aw - 2 * d - 40 - 156) / 2))
+        keys[Key.SWAP] = mid(c, row, 40f, 40f)
+        keys[Key.MENU] = mid(c - 46, row, 40f, 40f)
+        keys[Key.FAST] = mid(c + 46, row, 40f, 40f)
+        if (pad) {
+            keys[Key.SELECT] = mid(c - 72 - sel / 2, row, sel, 40f)
+            keys[Key.START] = mid(c + 72 + sel / 2, row, sel, 40f)
+            keys[Key.DPAD] = mid(left + 8 + d / 2, foot - d / 2, d, d)
+            diamond(x1 - 8 - d / 2, foot - d / 2, d)
+            keys[Key.L] = Box(left + 8, foot - d - 52, 84f, 42f)
+            keys[Key.R] = Box(x1 - 92, foot - d - 52, 84f, 42f)
+        }
+        return Box(x, 0f, w1, w1 * 0.75f)
     }
+
+    /** Where on the touchscreen a point is, 0-1 each way, clamped to its edges. */
+    fun stylus(x: Float, y: Float) = lower?.let { ((x - it.x) / it.w).coerceIn(0f, 0.999f) to ((y - it.y) / it.h).coerceIn(0f, 0.999f) }
 
     /** What a finger here is pressing. Between A and B it presses both. */
     fun at(x: Float, y: Float): Int {
         var m = 0
         for ((k, b) in keys) if (k.mask != 0) {
-            val on = if (k == Key.A || k == Key.B) hypot(x - b.cx, y - b.cy) < b.w * 0.72f else b.has(x, y, 6f, 8f)
+            val on = if (k == Key.A || k == Key.B || k == Key.X || k == Key.Y) hypot(x - b.cx, y - b.cy) < b.w * 0.72f else b.has(x, y, 6f, 8f)
             if (on) m = m or k.mask
         }
         return m

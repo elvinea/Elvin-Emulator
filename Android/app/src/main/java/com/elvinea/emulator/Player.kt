@@ -54,6 +54,9 @@ fun Player(p: Page.Play, leave: () -> Unit) {
             onMenu = { menu = true }
             onFast = { fast = it }
             onWake = { act.padSeen = false }
+            if (emu.isDs) ds = prefs.getInt("dsScreens", 0)
+            onSwap = { ds = (ds + 1) % 3; prefs.edit().putInt("dsScreens", ds).apply() }
+            onStylus = emu::touch
             setOnApplyWindowInsetsListener { _, w ->
                 // Only the camera cut-out counts. The bars come and go, and the buttons must not move under your thumbs when they do.
                 val i = WindowInsetsCompat.toWindowInsetsCompat(w).getInsets(WindowInsetsCompat.Type.displayCutout())
@@ -73,6 +76,7 @@ fun Player(p: Page.Play, leave: () -> Unit) {
         emu.onFrame = view::show
         cheats.changed = emu::cheats
         act.padListener = object : PadListener {
+            override val isDs = emu.isDs
             override fun keys(k: Int) { held[1] = if (menu) 0 else k; emu.keys(held[0] or held[1]) }
             override fun menu() { menu = !menu }
             override fun fast(on: Boolean) { fast = on }
@@ -121,6 +125,11 @@ private fun GameMenu(game: Game, emu: Emulator, cheats: CheatList, fast: Boolean
                 Button(close, Modifier.fillMaxWidth().padding(16.dp, 8.dp)) { Text("Keep playing") }
                 ListItem({ Text("Cheats") }, Modifier.clickable(onClick = openCheats), trailingContent = { if (cheats.onCount > 0) Text("${cheats.onCount} on") })
                 Switched("Fast forward $speed×", fast, set = setFast)
+                if (emu.isDs) {
+                    ListItem({ Text("Blow into the microphone") }, Modifier.clickable { emu.blow(); close() })
+                    ListItem({ Text("Close and open the DS") }, Modifier.clickable { emu.shutLid(); close() })
+                    emu.measured?.let { Hint(if (it >= 97) "Running at full speed." else "Running at $it% speed.") }
+                }
                 Heading("Save states")
                 Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
                     for (pair in listOf("1" to "2", "3" to "4")) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {

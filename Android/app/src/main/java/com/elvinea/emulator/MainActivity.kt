@@ -26,7 +26,7 @@ object Prefs {
 }
 
 /** Buttons from a Bluetooth or USB controller, whichever screen is showing. */
-interface PadListener { fun keys(k: Int); fun menu(); fun fast(on: Boolean) }
+interface PadListener { val isDs: Boolean; fun keys(k: Int); fun menu(); fun fast(on: Boolean) }
 
 class MainActivity : ComponentActivity() {
     var padListener: PadListener? = null
@@ -49,8 +49,10 @@ class MainActivity : ComponentActivity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         val m = when (e.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> Key.A.mask
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X -> Key.B.mask
-            KeyEvent.KEYCODE_BUTTON_Y -> Key.START.mask
+            KeyEvent.KEYCODE_BUTTON_B -> Key.B.mask
+            KeyEvent.KEYCODE_BUTTON_X -> if (l.isDs) Key.X.mask else Key.B.mask
+            KeyEvent.KEYCODE_BUTTON_Y -> if (l.isDs) Key.Y.mask else Key.START.mask
+            KeyEvent.KEYCODE_BUTTON_L2 -> Key.START.mask
             KeyEvent.KEYCODE_BUTTON_L1 -> Key.L.mask
             KeyEvent.KEYCODE_BUTTON_R1 -> Key.R.mask
             KeyEvent.KEYCODE_BUTTON_SELECT -> Key.SELECT.mask
@@ -101,5 +103,8 @@ object Demo {
             code.toByteArray().copyInto(rom, 0xAC)
             Folders.games.resolve("$name.gba").writeBytes(rom)
         }
+        val ds = c.assets.open("testrom.nds").use { it.readBytes() }
+        "CPUE".toByteArray().copyInto(ds, 0x0C)
+        Folders.games.resolve("Sinnoh Demo.nds").writeBytes(ds)
     }
 }
