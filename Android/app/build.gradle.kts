@@ -16,7 +16,6 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "2.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") } }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
@@ -31,7 +30,9 @@ android {
         storePassword = "android"; keyAlias = "emulator"; keyPassword = "android"
     }
     buildTypes {
-        release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") }
+        // The test build only ever runs on the simulated phone
+        debug { ndk { abiFilters += if (System.getenv("CI") != null) listOf("x86_64") else listOf("arm64-v8a", "x86_64") } }
+        release { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }; isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") }
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

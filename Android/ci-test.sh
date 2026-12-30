@@ -12,7 +12,8 @@ sleep 20
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-T=900; adb shell am instrument -w -e timeout_msec 240000 com.elvinea.emulator.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/out/tests.txt
+SKIP=; [ "$QUICK" = yes ] && SKIP="-e notClass com.elvinea.emulator.AppTest#walkthrough"
+T=900; adb shell am instrument -w -e timeout_msec 240000 $SKIP com.elvinea.emulator.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/out/tests.txt
 T=120
 adb shell uptime
 adb logcat -d | grep -E "FRAMES|AndroidRuntime|DEBUG  |System.err" | tail -300 > /tmp/out/logcat.txt
@@ -21,6 +22,7 @@ adb pull /sdcard/Android/data/com.elvinea.emulator/shots /tmp/out/shots || true
 adb uninstall com.elvinea.emulator > /dev/null; adb install /tmp/GameShelf.apk && adb shell am start -W -n com.elvinea.emulator/.MainActivity && sleep 4
 adb exec-out screencap -p > /tmp/out/release.png
 adb shell pidof com.elvinea.emulator || { echo "release build is not running"; exit 1; }
+if [ "$OUTSIDE" != yes ]; then grep -q "^OK (" /tmp/out/tests.txt; exit $?; fi
 # Asking the router and the internet can freeze the simulated phone itself, so that goes last and only gets reported
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk > /dev/null 2>&1 || { adb uninstall com.elvinea.emulator; adb install -t app/build/outputs/apk/debug/app-debug.apk; }
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
