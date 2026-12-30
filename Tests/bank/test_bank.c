@@ -13,7 +13,7 @@ static void line(FILE* o, const BankMon* m, int b, int i) {
 	if (s.gen >= 3) fprintf(o, " | %s %s", s.nature, s.ability);
 	fprintf(o, "\n");
 }
-static void dump(Bank* b, const char* p) { BankAbout a; bank_about(b, &a); BankMon m; FILE* o = fopen(p, "w"); for (int x = -1; x < a.boxes; ++x) for (int i = 0; i < 30; ++i) if (bank_get(b, x, i, &m)) line(o, &m, x, i); fclose(o); }
+static void dump(Bank* b, const char* p) { BankAbout a; bank_about(b, &a); BankMon m; FILE* o = fopen(p, "w"); for (int x = -1; x < a.boxes; ++x) for (int i = 0; i < 30; ++i) if (bank_get(b, x, i, &m)) line(o, &m, x, i); uint8_t s[650]; bank_dex(b, s); fputs("dex ", o); for (int i = 1; i < 650; ++i) fputc('0' + s[i], o); fputc('\n', o); fclose(o); }
 static const char* const G[] = { "rb", "y", "gs", "c", "rs", "e", "frlg", "dp", "pt", "hgss", "bw", "b2w2" };
 int main(int c, char** v) {
 	int bad = 0; char p[300], q[300]; size_t n;
@@ -63,6 +63,12 @@ int main(int c, char** v) {
 		snprintf(p, 300, "%s/%s.evolved", d, G[g]); uint8_t* z = malloc(n); bank_save(b, z); store(p, z, n); Bank* r = bank_open(z, n); if (!r) { puts("FAIL reopen"); bad = 1; } else { snprintf(p, 300, "%s/%s.evolved.mine", d, G[g]); dump(r, p); bank_close(r); } printf("     %s evolved %d\n", G[g], did); bank_close(b); free(s); free(z);
 	}
 	if (!strcmp(v[1], "cards")) { DIR* r = opendir(d); struct dirent* e; int got[4] = {0}; while ((e = readdir(r))) { if (strstr(e->d_name, ".out") || e->d_name[0] == '.') continue; snprintf(p, 300, "%s/%s", d, e->d_name); uint8_t* s = file(p, &n); BankMon m; char t[120]; int k = bank_file(s, n, 77 + got[1], 2011, 5, 6, &m, t, sizeof t); ++got[k]; if (k == BANK_CARD_OK) { snprintf(q, 300, "%s.out", p); m.spare = 0; store(q, &m, 144); } free(s); } closedir(r); printf("     cards: %d Pokémon, %d items, %d eggs, %d not understood\n", got[1], got[2], got[3], got[0]); }
+	if (!strcmp(v[1], "self")) for (int i = 1, from = 0; i < 650; ++i) {   // every Pokédex page makes sense
+		char t[300], big[300]; int g = bank_species(i, t, sizeof t); if (g < 1 || g > 5 || strlen(t) > 250 || !*t || *t == '\n') { printf("FAIL page %d: %s\n", i, t); bad = 1; }
+		char* q = t; for (int k = 0; k < 3; ++k) q = strchr(q, '\n') + 1; from = atoi(q); q = strchr(q, '\n') + 1; if ((from != 0) != (*q != '\n' && *q != 0)) { printf("FAIL page %d says it's from %d by \"%s\"\n", i, from, q); bad = 1; }
+		if (from) { bank_species(from, big, sizeof big); char w[8]; snprintf(w, 8, "\n%d", i); if (!strstr(big, w)) { printf("FAIL %d and %d disagree\n", from, i); bad = 1; } }
+		if (bank_species(0, t, 9) || bank_species(650, t, 9)) bad = 1;
+	}
 	if (!strcmp(v[1], "self")) {       // no PKHeX needed: every practice Pokémon into every other practice save it can go in, and back out of the file
 		static const char* const P[] = { "y", "c", "e", "pt", "b2w2" }; int went = 0, evolved = 0;
 		for (int g = 0; g < 5; ++g) for (int h = 0; h < 5; ++h) {

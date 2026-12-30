@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -20,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
@@ -57,6 +61,7 @@ fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Un
     var box by remember { mutableIntStateOf(bank.places.first { it.id == id }.current) }
     var one by remember { mutableStateOf<Pair<Mon, Int>?>(null) }
     var events by remember { mutableStateOf(false) }
+    var dex by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     val at = remember(id, tick) { bank.places.firstOrNull { it.id == id } ?: bank.places[0] }
@@ -65,6 +70,7 @@ fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Un
     fun turn(by: Int) { val low = if (at.isBank) 0 else -1; val n = at.boxes - low; box = low + (box - low + by + n) % n }
     BackHandler(onBack = back)
     one?.let { (m, i) -> return MonPage(bank, m, at, box, i) { said -> one = null; tick++; note = said } }
+    if (dex) return DexScreen(bank, { dex = false }) { s -> dex = false; id = s.place.id; box = s.box }
     if (events) return EventsPage(bank, { events = false; tick++ }, go)
     Column(Modifier.fillMaxSize().background(Look.wall(practice)).statusBarsPadding().displayCutoutPadding()) {
         Row(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -81,6 +87,12 @@ fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Un
                     }
                 }
             }
+        }
+        Row(Modifier.padding(16.dp, 4.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(Look.ink).clickable(role = Role.Button) { dex = true }.testTag("dex").padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = Look.lime)
+            Text("Pokédex", Modifier.weight(1f), style = Look.text(17))
+            Text(remember(tick) { "${bank.dexCount} of ${DexPage.all.size}" }, style = Look.text(15, FontWeight.Medium))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 6.dp), Arrangement.spacedBy(10.dp)) {
             for (p in bank.places) key(p.id) {
@@ -170,6 +182,55 @@ private fun MonPage(bank: PokeBank, m: Mon, place: PokeBank.Place, box: Int, slo
     }
     if (releasing) AlertDialog({ releasing = false }, { TextButton({ releasing = false; attempt { bank.release(box, slot); done("${m.title} was released.") } }) { Text("Release") } }, dismissButton = { TextButton({ releasing = false }) { Text("Cancel") } }, title = { Text("Release ${m.title}?") }, text = { Text("It can't be brought back.") })
     problem?.let { Note(it) { problem = null } }
+}
+
+/** Every Pokémon up to Gen 5, and which you've got across the bank and all your games. */
+@Composable
+private fun DexScreen(bank: PokeBank, back: () -> Unit, show: (PokeBank.Spot) -> Unit) {
+    var trail by remember { mutableStateOf(listOf<Int>()) }
+    var which by remember { mutableIntStateOf(0) }
+    var gen by remember { mutableIntStateOf(0) }
+    var search by remember { mutableStateOf("") }
+    val grid = rememberLazyGridState()
+    if (trail.isNotEmpty()) return key(trail) { DexPageScreen(DexPage.at(trail.last()), bank, { trail = trail.dropLast(1) }, show) { trail = trail + it } }
+    val all = remember(gen) { DexPage.all.filter { gen == 0 || it.gen == gen } }
+    val found = remember(all, which, search) { val q = search.trim(); all.filter { (which == 0 || (which == 1) == bank.has(it.id)) && (q.isEmpty() || it.name.contains(q, true) || "${it.id}" == q) } }
+    Titled("Pokédex", back) { inset ->
+        Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding())) {
+            SearchBox(search, "Name or number") { search = it }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { listOf("All", "Caught", "Missing").forEachIndexed { i, t -> FilterChip(which == i, { which = i }, { Text(t) }) } }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { for (g in 0..5) FilterChip(gen == g, { gen = g }, { Text(if (g == 0) "Every gen" else "Gen $g") }) }
+            Text("${all.count { bank.has(it.id) }} of ${all.size} caught", Modifier.padding(16.dp, 8.dp), style = Look.text(17))
+            LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.weight(1f), grid, PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(found.size, key = { found[it].id }) { i ->
+                    val p = found[i]; val have = p.id in bank.yours; val was = p.id in bank.caught; val ink = if (have) Look.ink else Color.White; val r = RoundedCornerShape(14.dp)
+                    Column(Modifier.height(62.dp).clip(r).background(if (have) Look.lime else Look.under(bank.practice)).then(if (was && !have) Modifier.border(2.dp, Look.lime, r) else Modifier).clickable { trail = listOf(p.id) }
+                        .clearAndSetSemantics { contentDescription = "${p.name}, number ${p.id}, " + if (have) "you have it" else if (was) "caught before" else "missing"; role = Role.Button; onClick { trail = listOf(p.id); true } }.padding(5.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                        Text("%03d".format(p.id), style = Look.text(13, FontWeight.Medium, ink))
+                        Text(p.name, style = Look.text(if (p.name.length > 8) 13 else 15, color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) { Text((if (found.isEmpty()) "No match.\n\n" else "") + "Counts the bank and every game it can read. An outline means a game says you've caught it, but you don't have one now.", Modifier.padding(16.dp).navigationBarsPadding(), style = Look.text(15, FontWeight.Medium, Look.soft), textAlign = TextAlign.Center) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DexPageScreen(p: DexPage, bank: PokeBank, back: () -> Unit, show: (PokeBank.Spot) -> Unit, open: (Int) -> Unit) = Titled(p.name, back) { inset ->
+    val have = bank.yours[p.id].orEmpty(); val got = bank.caught[p.id].orEmpty()
+    @Composable fun Fact(k: String, v: String) = ListItem({ Text(v) }, overlineContent = { Text(k) })
+    @Composable fun Other(n: Int, how: String) = ListItem({ Text(DexPage.at(n).name) }, Modifier.clickable { open(n) }, supportingContent = { Text(how) }, trailingContent = if (n in bank.yours) ({ Text("You have one", color = Look.lime) }) else null)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = inset) {
+        item {
+            Fact("Number", "${p.id}"); Fact("Type", p.types.joinToString(", ")); Fact("First seen in", "Gen ${p.gen}")
+            if (have.isEmpty() && got.isEmpty()) Fact("Status", if (p.id in bank.seen) "Seen, not caught" else "Missing")
+            if (have.isNotEmpty()) { Heading("Where yours are"); for (s in have) ListItem({ Text(s.place.title, color = MaterialTheme.colorScheme.primary) }, Modifier.clickable { show(s) }, supportingContent = { Text(if (s.box < 0) "Party" else "Box ${s.box + 1}") }); Hint("Tap one to open that box.") }
+            if (got.isNotEmpty()) { Heading("Caught in"); for (g in got) ListItem({ Text(g.title) }) }
+            if (p.from > 0) { Heading("Evolves from"); Other(p.from, p.how) }
+            if (p.to.isNotEmpty()) { Heading("Evolves into"); for (n in p.to) Other(n, DexPage.at(n).how); Hint("These are the Black and White rules. Older games can differ.") }
+        }
+    }
 }
 
 /** Event Pokémon, three ways: cards, tickets and codes. */

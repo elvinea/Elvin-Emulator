@@ -13,6 +13,7 @@ struct BankView: View {
     @State private var mons: [Mon?] = []
     @State private var picked: Spot?
     @State private var events = false
+    @State private var dex = false
     @State private var practising = false
     @State private var why = false
     @State private var note: String?
@@ -23,6 +24,7 @@ struct BankView: View {
     var body: some View {
         VStack(spacing: 14) {
             header
+            dexBar
             places
             if let at { pager(at); grid(at) }
         }
@@ -32,6 +34,7 @@ struct BankView: View {
         .sheet(item: $picked) { s in
             if let at { MonView(bank: bank, mon: s.mon, place: at, box: box, slot: s.slot) { said in picked = nil; look(); if let said { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { note = said } } } }
         }
+        .sheet(isPresented: $dex) { DexView(bank: bank) { s in dex = false; go(s.place); box = s.box; look() } }
         .sheet(isPresented: $events, onDismiss: look) { EventsView(bank: bank) }
         .fullScreenCover(isPresented: $practising) { BankView(practice: true).environmentObject(library) }
         .alert("Bank", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK") {} } message: { Text(note ?? "") }
@@ -53,6 +56,18 @@ struct BankView: View {
             } label: { RoundButton(symbol: "ellipsis", name: "More") }.accessibilityLabel("More")
         }
         .padding(.horizontal, 16).padding(.top, 8)
+    }
+    private var dexBar: some View {
+        Button { dex = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "book.closed.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(Look.lime)
+                Text("Pokédex").font(Look.font(17)); Spacer()
+                Text("\(bank.dexCount) of \(DexPage.all.count)").font(Look.font(15, .medium))
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
+            }
+            .foregroundStyle(.white).padding(.horizontal, 16).frame(height: 48).background(Look.ink, in: RoundedRectangle(cornerRadius: 16)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 16).accessibilityIdentifier("dex")
     }
     private var places: some View {
         ScrollViewReader { row in ScrollView(.horizontal) {
@@ -250,5 +265,93 @@ struct EventsView: View {
             .alert("Events", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK") {} } message: { Text(note ?? "") }
         }
         .preferredColorScheme(.dark)
+    }
+}
+
+/// Every Pokémon up to Gen 5, and which you've got across the bank and all your games.
+struct DexView: View {
+    @ObservedObject var bank: PokeBank
+    let show: (PokeBank.Spot) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var which = 0
+    @State private var gen = 0
+    @State private var search = ""
+    private var pages: [DexPage] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        return DexPage.all.filter { p in
+            (gen == 0 || p.gen == gen) && (which == 0 || (which == 1) == bank.has(p.id)) && (q.isEmpty || p.name.localizedCaseInsensitiveContains(q) || "\(p.id)" == q)
+        }
+    }
+    var body: some View {
+        NavigationStack {
+            let found = pages, all = DexPage.all.filter { gen == 0 || $0.gen == gen }
+            ScrollView {
+                VStack(spacing: 14) {
+                    Picker("Show", selection: $which) { Text("All").tag(0); Text("Caught").tag(1); Text("Missing").tag(2) }.pickerStyle(.segmented)
+                    Picker("Generation", selection: $gen) { Text("All").tag(0); ForEach(1..<6, id: \.self) { Text("Gen \($0)").tag($0) } }.pickerStyle(.segmented)
+                    Text("\(all.filter { bank.has($0.id) }.count) of \(all.count) caught").font(Look.font(17)).foregroundStyle(.white)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                        ForEach(found) { p in NavigationLink(value: p.id) { DexTile(page: p, bank: bank) }.buttonStyle(.plain) }
+                    }
+                    if found.isEmpty { Text(search.isEmpty ? "Nothing here." : "No match.").font(Look.font(16, .medium)).foregroundStyle(.white).padding(20) }
+                    Text("Counts the bank and every game it can read. A lighter outline means a game says you've caught it, but you don't have one now.").font(Look.font(14, .medium)).foregroundStyle(Look.soft).multilineTextAlignment(.center).padding(.vertical, 12)
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollIndicators(.hidden).background(Look.wall(bank.practice).ignoresSafeArea())
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name or number")
+            .navigationTitle("Pokédex").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationDestination(for: Int.self) { DexPageView(page: .at($0), bank: bank, show: show) }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+struct DexTile: View {
+    let page: DexPage
+    let bank: PokeBank
+    var body: some View {
+        let have = bank.yours[page.id] != nil, was = bank.caught[page.id] != nil
+        VStack(spacing: 2) {
+            Text(String(format: "%03d", page.id)).font(Look.font(13, .medium))
+            Text(page.name).font(Look.font(15)).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .foregroundStyle(have ? Look.ink : .white).padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 62)
+        .background(have ? Look.lime : Look.under(bank.practice), in: RoundedRectangle(cornerRadius: 14))
+        .overlay { if was && !have { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.lime, lineWidth: 2) } }
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(page.name), number \(page.id), \(have ? "you have it" : was ? "caught before" : "missing")").accessibilityAddTraits(.isButton)
+    }
+}
+
+struct DexPageView: View {
+    let page: DexPage
+    @ObservedObject var bank: PokeBank
+    let show: (PokeBank.Spot) -> Void
+    var body: some View {
+        let have = bank.yours[page.id] ?? [], got = bank.caught[page.id] ?? []
+        Form {
+            Section {
+                LabeledContent("Number", value: "\(page.id)")
+                LabeledContent("Type", value: page.types.joined(separator: ", "))
+                LabeledContent("First seen in", value: "Gen \(page.gen)")
+                if have.isEmpty && got.isEmpty { LabeledContent("Status", value: bank.seen.contains(page.id) ? "Seen, not caught" : "Missing") }
+            }
+            if !have.isEmpty {
+                Section { ForEach(have, id: \.self) { s in Button { show(s) } label: { LabeledContent(s.place.title, value: s.box < 0 ? "Party" : "Box \(s.box + 1)") } } } header: { Text("Where yours are") } footer: { Text("Tap one to open that box.") }
+            }
+            if !got.isEmpty { Section("Caught in") { ForEach(got) { Text($0.title) } } }
+            if page.from > 0 { Section("Evolves from") { other(page.from, page.how) } }
+            if !page.to.isEmpty { Section { ForEach(page.to, id: \.self) { other($0, DexPage.at($0).how) } } header: { Text("Evolves into") } footer: { Text("These are the Black and White rules. Older games can differ.") } }
+        }
+        .navigationTitle(page.name).navigationBarTitleDisplayMode(.inline)
+    }
+    private func other(_ n: Int, _ how: String) -> some View {
+        NavigationLink(value: n) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(DexPage.at(n).name); Text(how).font(.subheadline).foregroundStyle(.secondary)
+                if bank.yours[n] != nil { Text("You have one").font(.subheadline).foregroundStyle(Look.lime) }
+            }
+        }
     }
 }

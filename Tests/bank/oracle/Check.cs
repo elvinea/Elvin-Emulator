@@ -40,6 +40,7 @@ static class Check {
   static string Dump(SaveFile s) {
     var o = new StringBuilder(); for (int i = 0; i < s.PartyCount; i++) o.AppendLine(Line(s.GetPartySlotAtIndex(i), -1, i));
     for (int b = 0; b < s.BoxCount; b++) for (int i = 0; i < s.BoxSlotCount; i++) { var p = s.GetBoxSlotAtIndex(b, i); if (p.Species != 0) o.AppendLine(Line(p, b, i)); }
+    o.Append("dex "); for (ushort n = 1; n < 650; n++) o.Append(n > s.MaxSpeciesID ? '0' : s.GetCaught(n) ? '2' : s.GetSeen(n) ? '1' : '0'); o.AppendLine();
     return o.ToString().Replace("\r", "");
   }
   static SaveFile Load(string f) { var d = File.ReadAllBytes(f); return SaveUtil.GetSaveFile(d); }
@@ -50,7 +51,7 @@ static class Check {
     switch (a[0]) {
       case "tables": Gen.Run(a[1]); return 0;
       case "make": foreach (var g in Names) {
-        var s = Blank(g); s.OT = "James"; s.TID16 = 12345; for (int i = 0; i < 3; i++) s.SetPartySlotAtIndex(Rand(s), i);
+        var s = Blank(g); s.OT = "James"; s.TID16 = 12345; for (int i = 0; i < 3; i++) s.SetPartySlotAtIndex(Rand(s), i); for (int i = 0; i < 80; i++) { var n = (ushort)R.Next(1, s.MaxSpeciesID + 1); if (i % 3 > 0) s.SetSeen(n, true); if (i % 3 != 1) s.SetCaught(n, true); }
         int per = g is "rb" or "y" or "gs" or "c" ? 1 : 2;
         for (int b = 0; b < s.BoxCount; b += (b < 3 ? 1 : 4)) for (int i = 0, n = 0; n < 12; n++, i += per) s.SetBoxSlotAtIndex(Rand(s), b, i, EntityImportSettings.None);
         var d = s.Write().ToArray(); if (d.Length == 0x10000) d = d[..0x8000]; File.WriteAllBytes($"{a[1]}/{g}.sav", d); var t = Load($"{a[1]}/{g}.sav"); if (t == null || t.GetType() != s.GetType()) Console.WriteLine("PKHeX can't reload " + g); else File.WriteAllText($"{a[1]}/{g}.txt", Dump(t)); } return 0;
@@ -79,7 +80,7 @@ static class Check {
           void Bad(string w, object p = null, object q = null) { sick++; var k = $"{g}>{h} {w}"; diff[k] = diff.GetValueOrDefault(k) + 1; ex.TryAdd(k, $"{x.Species} {x.Nickname}: {p} / {q}"); }
           if (h > 2 && !y.ChecksumValid) Bad("checksum");
           PKM z = null; if (g == 1 && h == 2) z = ((PK1)x).ConvertToPK2(); if (g == 2 && h == 1) z = ((PK2)x).ConvertToPK1(); if (g == 3 && h == 4) z = ((PK3)x).ConvertToPK4(); if (g == 4 && h == 5) z = ((PK4)x).ConvertToPK5();
-          if (z != null) { var p = Raw(z); var q = Raw(y); for (int i = 4; i < 144; i++) if (p[i] != q[i]) { int o = g <= 2 && h <= 2 ? i - 5 : i - 4;
+          if (z != null) { if (h == 4 && z.HeldItem == 5) z.HeldItem = 0; /* nothing can hold a Safari Ball */ var p = Raw(z); var q = Raw(y); for (int i = 4; i < 144; i++) if (p[i] != q[i]) { int o = g <= 2 && h <= 2 ? i - 5 : i - 4;
               if (h >= 4 && (o is 6 or 7 or (>= 0x7B and <= 0x7D) or (>= 0x28 and < 0x38) or (>= 0x48 and < 0x5E) or (>= 0x68 and < 0x78))) continue; // checksum, today's date, moves (HMs are kept here), leftovers after names
               if (h == 1 && o is 1 or 2) continue; if (h == 1 && (o is >= 8 and < 12 or >= 0x1D and < 0x21)) continue;
               Bad($"byte {o:X2}", p[i], q[i]); break; } }

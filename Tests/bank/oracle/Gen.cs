@@ -37,6 +37,23 @@ static class Gen {
     o.Append("static const uint16_t A3[2][256] = {{").Append(L(Enumerable.Range(0, 256).Select(b => (int)StringConverter3.GetG3Char((byte)b, 2)))).Append("},\n{").Append(L(Enumerable.Range(0, 256).Select(b => (int)StringConverter3.GetG3Char((byte)b, 1)))).Append("}};\n");
     int top = 0; var t4 = Enumerable.Range(0, 0x1F0).Select(i => (int)StringConverter4Util.ConvertValue2CharG4((ushort)i)).ToArray(); for (int i = 0; i < t4.Length; i++) if (t4[i] != 0) top = i;
     o.Append($"#define A4N {top + 1}\nstatic const uint16_t A4[A4N] = {{").Append(L(t4.Take(top + 1))).Append("};\n");
+    // The Pokédex: types, what each comes from, and how, by the Gen 5 rules
+    var from = new int[650]; var how = new string[650];
+    string How(EvolutionMethod e) {
+      string item = e.Argument < items.Length ? items[e.Argument] : ""; string mv = e.Argument < st.movelist.Length ? st.movelist[e.Argument] : ""; string mate = SpeciesName.GetSpeciesNameGeneration(e.Argument < 650 ? e.Argument : (ushort)0, 2, 5);
+      return e.Method switch {
+        EvolutionType.LevelUpFriendship => "Level up with high friendship", EvolutionType.LevelUpFriendshipMorning => "Level up with high friendship in the day", EvolutionType.LevelUpFriendshipNight => "Level up with high friendship at night",
+        EvolutionType.LevelUp => $"Level {e.Level}", EvolutionType.Trade => "Trade", EvolutionType.TradeHeldItem => $"Trade holding {item}", EvolutionType.TradeShelmetKarrablast => "Trade Karrablast for Shelmet",
+        EvolutionType.UseItem => $"Use {item}", EvolutionType.UseItemMale => $"Use {item} on a male", EvolutionType.UseItemFemale => $"Use {item} on a female",
+        EvolutionType.LevelUpATK => $"Level {e.Level} with Attack above Defense", EvolutionType.LevelUpAeqD => $"Level {e.Level} with Attack equal to Defense", EvolutionType.LevelUpDEF => $"Level {e.Level} with Defense above Attack",
+        EvolutionType.LevelUpECl5 or EvolutionType.LevelUpECgeq5 => $"Level {e.Level}, by chance", EvolutionType.LevelUpNinjask => $"Level {e.Level}", EvolutionType.LevelUpShedinja => "Appears when Nincada evolves, with a space in the party and a spare Poké Ball",
+        EvolutionType.LevelUpBeauty => "Level up with high Beauty", EvolutionType.LevelUpHeldItemDay => $"Level up holding {item} in the day", EvolutionType.LevelUpHeldItemNight => $"Level up holding {item} at night",
+        EvolutionType.LevelUpKnowMove => $"Level up knowing {mv}", EvolutionType.LevelUpWithTeammate => $"Level up with {mate} in the party", EvolutionType.LevelUpMale => $"Level {e.Level}, male", EvolutionType.LevelUpFemale => $"Level {e.Level}, female",
+        EvolutionType.LevelUpElectric => "Level up in a magnetic area", EvolutionType.LevelUpForest => "Level up near a Moss Rock", EvolutionType.LevelUpCold => "Level up near an Ice Rock", _ => throw new Exception("no words for " + e.Method) };
+    }
+    for (ushort s = 1; s < 650; s++) foreach (var e in EvolutionTree.Evolves5.Forward.GetForward(s, 0).Span) if (e.Species is > 0 and < 650) { if (from[e.Species] != 0 && from[e.Species] != s) Console.WriteLine("two parents " + e.Species); from[e.Species] = s; var h = How(e); how[e.Species] = how[e.Species] == null || how[e.Species] == h ? h : how[e.Species] + ", or " + char.ToLower(h[0]) + h[1..]; }
+    o.Append("static const char* const TYPE[17] = {").Append(L(Enumerable.Range(0, 17).Select(t => Q(st.types[t])))).Append("};\n");
+    o.Append("static const struct { uint16_t from; uint8_t t1, t2; const char* how; } DEX[650] = {\n"); for (int s = 0; s < 650; s++) { var p = PersonalTable.B2W2[s]; o.Append($"{{{from[s]},{p.Type1},{p.Type2},{Q(how[s])}}},\n"); } o.Append("};\n");
     File.WriteAllText(path, o.ToString()); Console.WriteLine(o.Length + " A4N " + (top + 1));
     Console.WriteLine(StringConverter2.GetString(new byte[] { 0xD4, 0x50 }, 2) + " " + st.movelist[57] + " " + items[1] + " " + SpeciesName.GetSpeciesNameGeneration(83, 2, 2));
     foreach (var k in new[] { "Transfer3", "Transfer4", "LinkTrade5", "LinkTrade4" }) { var f = typeof(Locations).GetField(k); Console.WriteLine(k + " " + f?.GetValue(null)); }

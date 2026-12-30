@@ -77,6 +77,8 @@ object Native {
     @JvmStatic external fun bankTake(b: Long, box: Int, i: Int): Boolean
     @JvmStatic external fun bankTicket(b: Long, i: Int, give: Boolean): Int
     @JvmStatic external fun bankSave(b: Long, size: Int): ByteArray
+    @JvmStatic external fun bankDex(b: Long): ByteArray
+    @JvmStatic external fun bankSpecies(n: Int): ByteArray
     @JvmStatic external fun bankText(m: ByteArray): ByteArray
     @JvmStatic external fun bankEvolve(m: ByteArray): ByteArray?
     @JvmStatic external fun bankConvert(m: ByteArray, game: Int, y: Int, mo: Int, d: Int): ByteArray

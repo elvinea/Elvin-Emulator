@@ -286,6 +286,8 @@ F(jint, bankPut)(JNIEnv* v, jclass c, jlong b, jint box, jint i, jbyteArray a) {
 F(jboolean, bankTake)(JNIEnv* v, jclass c, jlong b, jint box, jint i) { return bank_take(B(b), box, i); }
 F(jint, bankTicket)(JNIEnv* v, jclass c, jlong b, jint i, jboolean give) { return bank_ticket(B(b), i, give); }
 F(jbyteArray, bankSave)(JNIEnv* v, jclass c, jlong b, jint size) { uint8_t* p = malloc(size); bank_save(B(b), p); jbyteArray a = bytes(v, p, size); free(p); return a; }
+F(jbyteArray, bankDex)(JNIEnv* v, jclass c, jlong b) { uint8_t d[650]; bank_dex(B(b), d); return bytes(v, d, sizeof d); }
+F(jbyteArray, bankSpecies)(JNIEnv* v, jclass c, jint n) { char o[300]; o[0] = bank_species(n, o + 1, sizeof o - 1); return bytes(v, o, 1 + strlen(o + 1)); }
 F(jbyteArray, bankText)(JNIEnv* v, jclass c, jbyteArray a) { BankMon m; char o[700]; mon(v, a, &m); bank_text(&m, o, sizeof o); return bytes(v, o, strlen(o)); }
 F(jbyteArray, bankEvolve)(JNIEnv* v, jclass c, jbyteArray a) { BankMon m; return mon(v, a, &m) && bank_evolve(&m) ? bytes(v, &m, sizeof m) : NULL; }
 // How it went, the Pokémon, then what to say

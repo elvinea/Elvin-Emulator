@@ -18,6 +18,16 @@ class Mon(val data: ByteArray) {
     companion object { const val SIZE = 144 }
 }
 
+/** What there is to know about one kind of Pokémon. */
+class DexPage(val id: Int) {
+    val name: String; val types: List<String>; val from: Int; val how: String; val to: List<Int>; val gen: Int
+    init {
+        val r = Native.bankSpecies(id); val l = String(r, 1, r.size - 1).split('\n')
+        gen = r[0].toInt(); name = l[0]; types = l.subList(1, 3).filter { it.isNotEmpty() }; from = l[3].toInt(); how = l[4]; to = l.drop(5).map { it.toInt() }
+    }
+    companion object { val all by lazy { (1..649).map(::DexPage) }; fun at(n: Int) = all[n - 1] }
+}
+
 /** A save, opened. Only changes the file when told to save. */
 class SaveBox(private val file: File) : AutoCloseable {
     private val size = file.length().toInt()
@@ -27,6 +37,7 @@ class SaveBox(private val file: File) : AutoCloseable {
     val about: List<String> = String(Native.bankAbout(h)).split('\n')
     fun get(box: Int, i: Int): ByteArray? = Native.bankGet(h, box, i)
     fun put(box: Int, m: ByteArray, at: Int = -1) = Native.bankPut(h, box, at, m)
+    val dex: ByteArray get() = Native.bankDex(h)
     fun take(box: Int, i: Int) = Native.bankTake(h, box, i)
     fun ticket(i: Int, give: Boolean) = Native.bankTicket(h, i, give)
     /** Reads the result back before trusting it. */
@@ -69,6 +80,11 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
     var others: List<Pair<Game, String>> = emptyList(); private set
     private var held = arrayOfNulls<ByteArray>(PER_BOX * BOXES)
     val count get() = held.count { it != null }
+    class Spot(val place: Place, val box: Int)
+    /** The Pokédex across the bank and every game: where yours are now, and which games say you've caught or seen one. */
+    val yours = HashMap<Int, MutableList<Spot>>(); val caught = HashMap<Int, MutableList<Place>>(); val seen = HashSet<Int>()
+    fun has(n: Int) = n in yours || n in caught
+    val dexCount get() = (yours.keys + caught.keys).size
     init { load() }
 
     fun load() {
@@ -85,7 +101,18 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
             if (!Vault.hasSave(g)) { no += g to "No save yet. Save inside the game first."; continue }
             val x = place(g.save, g.file, g.title, g); if (x != null) p += x else no += g to "Not a Pokémon save the bank can read."
         }
-        places = p; others = no
+        look(p); places = p; others = no
+    }
+    private fun look(all: List<Place>) {
+        yours.clear(); caught.clear(); seen.clear()
+        fun note(d: ByteArray, p: Place, box: Int) { val m = Mon(d); if (!m.egg && m.species > 0) yours.getOrPut(m.species) { mutableListOf() }.let { l -> if (l.none { it.place == p && it.box == box }) l += Spot(p, box) } }
+        for (p in all) {
+            if (p.file == null) { held.forEachIndexed { i, m -> if (m != null) note(m, p, i / PER_BOX) }; continue }
+            try { SaveBox(p.file).use { s ->
+                for (box in -1 until p.boxes) for (i in 0 until if (box < 0) 6 else p.slots) s.get(box, i)?.let { note(it, p, box) }
+                s.dex.forEachIndexed { n, f -> if (f > 0) { seen += n; if (f.toInt() == 2) caught.getOrPut(n) { mutableListOf() } += p } }
+            } } catch (e: Problem) { }
+        }
     }
     private fun place(f: File, id: String, title: String, g: Game?): Place? = try { SaveBox(f).use { s -> val a = s.about; Place(id, title, f, g, a[0].toInt(), a[1].toInt(), a[2].toInt(), a[3].toInt(), a[5], a[4].toInt()) } } catch (e: Problem) { null }
     /** Box -1 is the party. */

@@ -50,7 +50,7 @@ fun CheatPages(list: CheatList, back: () -> Unit) {
 }
 
 @Composable
-private fun SearchBox(text: String, hint: String, set: (String) -> Unit) = OutlinedTextField(text, set, Modifier.fillMaxWidth().padding(16.dp, 6.dp), placeholder = { Text(hint) }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
+fun SearchBox(text: String, hint: String, set: (String) -> Unit) = OutlinedTextField(text, set, Modifier.fillMaxWidth().padding(16.dp, 6.dp), placeholder = { Text(hint) }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
     trailingIcon = { if (text.isNotEmpty()) IconButton({ set("") }) { Icon(Icons.Default.Close, "Clear search") } })
 
 @Composable

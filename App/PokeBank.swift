@@ -43,6 +43,11 @@ struct Mon: Identifiable, Equatable {
     /// Games whose saves can't be used, and why.
     @Published private(set) var others: [(game: Game, why: String)] = []
     private(set) var held: [BankMon] = []
+    /// The Pokédex across the bank and every game: where yours are now, and which games say you've caught or seen one.
+    private(set) var yours: [Int: [Spot]] = [:], caught: [Int: [Place]] = [:], seen: Set<Int> = []
+    struct Spot: Hashable { let place: Place, box: Int }
+    func has(_ n: Int) -> Bool { yours[n] != nil || caught[n] != nil }
+    var dexCount: Int { Set(yours.keys).union(caught.keys).count }
     private var dir: URL { practice ? Self.folder.appendingPathComponent("Practice", isDirectory: true) : Self.folder }
     private var file: URL { dir.appendingPathComponent("bank.dat") }
     private let fm = FileManager.default
@@ -66,7 +71,21 @@ struct Mon: Identifiable, Equatable {
                 if let x = place(g.saveURL, id: g.file, title: g.title, game: g) { p.append(x) } else { no.append((g, "Not a Pokémon save the bank can read.")) }
             }
         }
-        places = p; others = no
+        look(p); places = p; others = no
+    }
+    private func look(_ all: [Place]) {
+        yours = [:]; caught = [:]; seen = []
+        func note(_ m: BankMon, _ p: Place, _ box: Int) {
+            var m = m, s = BankShow(); bank_show(&m, &s)
+            let n = Int(s.species), at = Spot(place: p, box: box)
+            if !s.egg, n > 0, yours[n]?.contains(at) != true { yours[n, default: []].append(at) }
+        }
+        for p in all {
+            guard let u = p.url else { for (i, m) in held.enumerated() where m.gen > 0 { note(m, p, i / Self.perBox) }; continue }
+            guard let s = try? SaveBox(u) else { continue }
+            for box in -1..<p.boxes { for i in 0..<(box < 0 ? 6 : p.slots) { if let m = s.get(box, i) { note(m, p, box) } } }
+            for (n, f) in s.dex.enumerated() where f > 0 { seen.insert(n); if f == UInt8(BANK_DEX_CAUGHT) { caught[n, default: []].append(p) } }
+        }
     }
     private var bank: Place { Place(id: "", title: "Bank", url: nil, game: nil, kind: 0, boxes: Self.bankBoxes, slots: Self.perBox, party: 0, trainer: "", current: 0) }
     private func place(_ u: URL, id: String, title: String, game: Game?) -> Place? {
@@ -176,6 +195,16 @@ struct Mon: Identifiable, Equatable {
     }
 }
 
+/// What there is to know about one kind of Pokémon.
+struct DexPage: Identifiable {
+    let id: Int, name: String, types: [String], from: Int, how: String, to: [Int], gen: Int
+    static let all: [DexPage] = (1...649).map { n in
+        var t = [CChar](repeating: 0, count: 300); let g = bank_species(Int32(n), &t, 300), l = String(cString: t).components(separatedBy: "\n")
+        return DexPage(id: n, name: l[0], types: [l[1], l[2]].filter { !$0.isEmpty }, from: Int(l[3]) ?? 0, how: l[4], to: l.dropFirst(5).compactMap { Int($0) }, gen: Int(g))
+    }
+    static func at(_ n: Int) -> DexPage { all[n - 1] }
+}
+
 /// A save, opened. Only changes the file when told to save.
 final class SaveBox {
     private let b: OpaquePointer, url: URL, size: Int
@@ -191,6 +220,7 @@ final class SaveBox {
     }
     func get(_ box: Int, _ i: Int) -> BankMon? { var m = BankMon(); return bank_get(b, Int32(box), Int32(i), &m) ? m : nil }
     func put(_ box: Int, _ m: BankMon, at: Int = -1) -> Int { var m = m; return Int(bank_put(b, Int32(box), Int32(at), &m)) }
+    var dex: [UInt8] { var d = [UInt8](repeating: 0, count: 650); bank_dex(b, &d); return d }
     func take(_ box: Int, _ i: Int) -> Bool { bank_take(b, Int32(box), Int32(i)) }
     func ticket(_ i: Int, give: Bool) -> Int { Int(bank_ticket(b, Int32(i), give)) }
     /// Reads the result back before trusting it.

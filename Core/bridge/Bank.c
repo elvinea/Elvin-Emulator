@@ -606,6 +606,28 @@ static void dex(Bank* b, const BankMon* m) {
 		if (s < 493 && l >= 0 && l <= 5) flag(d + lang, s * 7 + l);
 	}
 }
+void bank_dex(Bank* b, uint8_t* o) {
+	memset(o, 0, 650);
+	static const u16 most[6] = { 0, 151, 251, 386, 493, 649 };
+	const u8 *d = b->d, *seen, *got, *z = NULL;
+	if (b->gen == 1) { got = d + 0x25A3; seen = d + 0x25B6; }
+	else if (b->gen == 2) { got = d + (b->game == BANK_C ? 0x2A27 : 0x2A4C); seen = got + 0x20; }
+	else if (b->gen == 3) { got = b->small + 0x28; seen = b->small + 0x5C; }
+	else if (b->gen == 4) { got = b->general + (b->game == BANK_DP ? 0x12DC : b->game == BANK_PT ? 0x1328 : 0x12B8) + 4; seen = got + 0x40; }
+	else { got = d + (b->game == BANK_BW ? 0x21600 : 0x21400) + 8; seen = got + 0x54; z = seen; }
+	for (int s = 0; s < most[b->gen]; ++s) {
+		bool c = flagged(got, s), v = flagged(seen, s);
+		if (z) for (int i = 1; i < 4; ++i) v |= flagged(z + 0x54 * i, s);
+		o[s + 1] = c ? BANK_DEX_CAUGHT : v ? BANK_DEX_SEEN : 0;
+	}
+}
+int bank_species(int n, char* o, size_t max) {
+	if (max) *o = 0;
+	if (n < 1 || n > 649) return 0;
+	int k = snprintf(o, max, "%s\n%s\n%s\n%d\n%s", KIND[n].n5, TYPE[DEX[n].t1], DEX[n].t1 == DEX[n].t2 ? "" : TYPE[DEX[n].t2], DEX[n].from, DEX[n].how);
+	for (int i = 1; i < 650; ++i) if (DEX[i].from == n && k > 0 && (size_t) k < max) k += snprintf(o + k, max - k, "\n%d", i);
+	return n < 152 ? 1 : n < 252 ? 2 : n < 387 ? 3 : n < 494 ? 4 : 5;
+}
 int bank_put(Bank* b, int box, int i, const BankMon* in) {
 	if (in->gen != b->gen || !species(in) || box < 0 || box >= b->boxes) return -1;
 	BankMon m = *in, x;

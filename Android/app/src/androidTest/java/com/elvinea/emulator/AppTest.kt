@@ -230,7 +230,9 @@ class AppTest {
         assertEquals(1, b.ticket(3, at(e))); b.give(3, at(e)); assertEquals(2, b.ticket(3, at(e))); assertEquals(0, b.ticket(3, at(g2)))
         go("Pikachu", y, null); refused { val (m, x, i) = find("Squirtle", y)!!; b.move(m, at(y), x, i, at(null)) }; assertNotNull(find("Squirtle", y))
         val zip = Vault.zip(null); b.release(0, 0); assertEquals(1, b.count); Vault.restoreAll(zip); b.load(); assertEquals(2, b.count)
-        assertEquals(6, PokeBank(c, true).places.size)
+        val t = PokeBank(c, true); assertEquals(6, t.places.size)
+        assertEquals(649, DexPage.all.size); assertEquals(93, DexPage.at(94).from); assertEquals("Trade", DexPage.at(94).how); assertEquals(listOf("Dragon", "Ground"), DexPage.at(445).types); assertEquals(7, DexPage.at(133).to.size)
+        assertEquals(listOf("pt"), t.yours[445]!!.map { it.place.id }); assertFalse(t.has(150)); assertTrue(t.dexCount > 20)
         for (g in listOf(e, g2, y, junk)) { g.path.delete(); g.save.delete(); File(Vault.folder, g.base).deleteRecursively() }; PokeBank.folder.deleteRecursively()
     }
     /** An invite, end to end, on one phone. */
@@ -321,6 +323,8 @@ class AppTest {
         fun to(id: String) { ui.onNode(hasScrollAction()).performScrollToNode(hasTestTag("to-$id")); ui.onNodeWithTag("to-$id").performClick() }
         tapDesc("Clamperl, level 25"); await(hasTestTag("evolve")); shot("32-bank-one"); to(""); await(hasText("Move")); shot("33-bank-ask"); tap("Move"); tap("OK")
         ui.onNodeWithTag("place-").performClick(); await(hasContentDescription("Clamperl, level 25")); shot("34-bank"); tapDesc("Clamperl, level 25"); await(hasTestTag("evolve")); ui.onNodeWithTag("evolve").performClick(); tap("Evolve"); tap("OK"); await(hasContentDescription("Huntail, level 25"))
+        ui.onNodeWithTag("dex").performClick(); await(hasContentDescription("Bulbasaur, number 1, missing")); shot("39-dex"); tap("Caught"); ui.onAllNodes(hasScrollAction()).onLast().performScrollToNode(hasContentDescription("Huntail, number 367, you have it")); tapDesc("Huntail, number 367, you have it"); await(hasText("Trade holding Deep Sea Tooth")); shot("40-dex-one")
+        ui.onNode(hasText("Box 1")).performClick(); await(hasContentDescription("Huntail, level 25"))
         tapDesc("Events"); await(hasText("Wonder Cards")); shot("35-events"); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Old Sea Map")); tap("Old Sea Map"); tap("OK"); ui.onNodeWithContentDescription("Back").performClick()
         tapDesc("More"); tap("Practise with pretend saves"); await(hasTestTag("place-pt")); ui.onNodeWithTag("place-pt").performScrollTo().performClick(); await(hasContentDescription("Garchomp, level 52")); shot("36-practice"); tapDesc("Garchomp, level 52"); await(hasText("Pokémon")); to("b2w2"); shot("37-practice-where"); tap("Move"); tap("OK")
         tapDesc("Leave the bank"); await(hasText("Bank")); tapDesc("Leave the bank"); await(hasContentDescription("Settings"))

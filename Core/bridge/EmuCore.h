@@ -183,6 +183,12 @@ void bank_close(Bank* _Nullable b);
 void bank_about(Bank* _Nonnull b, BankAbout* _Nonnull o);
 /// Box -1 is the party. False if the place is empty.
 bool bank_get(Bank* _Nonnull b, int box, int slot, BankMon* _Nonnull o);
+enum { BANK_DEX_SEEN = 1, BANK_DEX_CAUGHT };
+/// What the game's own Pokédex says about each, by national number. Needs room for 650.
+void bank_dex(Bank* _Nonnull b, uint8_t* _Nonnull out);
+/// A Pokédex page, a line each: name, type, second type, the number it evolves from, how, then the number of each it can evolve into.
+/// Returns the generation it first appeared in, or 0 if there's no such number.
+int bank_species(int number, char* _Nonnull out, size_t max);
 /// Returns the place it went, or -1. Slot -1 finds a space. Adds it to the Pokédex.
 int bank_put(Bank* _Nonnull b, int box, int slot, const BankMon* _Nonnull m);
 /// False if it's empty, or the last one in the party able to battle.
