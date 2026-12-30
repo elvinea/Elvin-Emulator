@@ -226,15 +226,30 @@ struct EventsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Pref.cheats) private var codes = false
     @State private var picking = false
+    @State private var dropping: (place: PokeBank.Place, card: PokeBank.Gift)?
     @State private var cheats: Launch?
     @State private var note: String?
+    private func ticketHelp(_ p: PokeBank.Place) -> String { p.gen == 2 ? "You catch it yourself. Give the ball to Kurt in Azalea Town, come back a day later, then take it to the shrine in Ilex Forest." : p.kind == 5 ? "You catch it yourself. Go to the harbour in Lilycove City once you've beaten the game." : p.kind == 6 ? "You catch these yourself. Go to the harbour in Lilycove City. The Old Sea Map works as soon as you get there. The others need you to beat the game first." : "You catch these yourself. Go to the harbour in Vermilion City once you have the Rainbow Pass." }
     private var hoenn: [PokeBank.Place] { bank.places.filter { $0.gen == 3 || $0.kind == Int(BANK_C) } }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink { EventList(bank: bank) } label: { Label("Event list", systemImage: "gift") }.accessibilityIdentifier("event-list")
+                } footer: { Text("Real giveaways from Gen 1 to 5. Gen 4 and 5 cards go into your game's Mystery Gift, and you collect them there. Older ones go into the bank.") }
+                ForEach(bank.places.filter { $0.games != 0 }) { p in
+                    let g = bank.gifts(p)
+                    if !g.cards.isEmpty {
+                        Section {
+                            ForEach(g.cards) { c in
+                                Button { dropping = (p, c) } label: { HStack { VStack(alignment: .leading, spacing: 2) { Text(c.title).foregroundStyle(.primary); Text(c.waiting ? "Waiting for you in the game" : "Collected").font(.subheadline).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "trash") } }
+                            }
+                        } header: { Text("Mystery Gift in \(p.title): \(g.cards.count) of \(g.room)") } footer: { Text(p.gen == 4 ? "Collect them from the delivery man in any Poké Mart." : "Collect them from the delivery man in any Pokémon Center.") }
+                    }
+                }
+                Section {
                     Button { picking = true } label: { Label("Add a card, Pokémon or save file", systemImage: "doc.badge.plus") }
-                } header: { Text("Wonder Cards") } footer: { Text("The files real giveaways used, for the DS games: .pcd, .pgt and .pgf. Single Pokémon saved by other tools work too: .pk1 to .pk5. Whatever's inside goes into the bank. A whole save (.sav) full of event Pokémon gets its own place in the bank, so you can move out the ones you want. Cards that give items don't work here yet.") }
+                } header: { Text("From a file") } footer: { Text("For files you already have: .pk1 to .pk5, .wc4, .pcd, .pgt and .pgf. The Pokémon goes into the bank. A whole save (.sav) full of event Pokémon gets its own place in the bank, so you can move out the ones you want.") }
                 if hoenn.isEmpty { Section { Text("Add a Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen save first.").foregroundStyle(.secondary) } header: { Text("Event tickets") } }
                 ForEach(hoenn) { p in
                     Section {
@@ -247,7 +262,7 @@ struct EventsView: View {
                                 .disabled(has != Int(BANK_TICKET_CAN)).accessibilityIdentifier("ticket-\(i)-\(p.id)")
                             }
                         }
-                    } header: { Text("Tickets for \(p.title)") } footer: { Text(p.gen == 2 ? "You catch it yourself. Give the ball to Kurt in Azalea Town, come back a day later, then take it to the shrine in Ilex Forest." : "You catch these yourself. The ferry only runs once you've beaten the game.") }
+                    } header: { Text("Tickets for \(p.title)") } footer: { Text(ticketHelp(p)) }
                 }
                 Section {
                     Toggle("Allow cheat codes", isOn: $codes)
@@ -267,9 +282,71 @@ struct EventsView: View {
                 note = said.joined(separator: "\n\n")
             }
             .sheet(item: $cheats) { CheatsView(list: CheatList(game: $0.game, rom: $0.rom)) }
+            .alert("Delete this card?", isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), presenting: dropping) { x in
+                Button("Delete", role: .destructive) { do { try bank.removeGift(x.card.id, from: x.place) } catch { note = error.localizedDescription } }
+                Button("Cancel", role: .cancel) {}
+            } message: { x in Text(x.card.waiting ? "You haven't collected \(x.card.title) yet. Deleting the card deletes the gift too." : "You've already collected this one, so you'll only lose the card.") }
             .alert("Events", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK") {} } message: { Text(note ?? "") }
         }
         .preferredColorScheme(.dark)
+    }
+}
+
+/// Every giveaway the app knows. Picking one fetches it and puts it where it goes.
+struct EventList: View {
+    @ObservedObject var bank: PokeBank
+    @State private var gen = 4
+    @State private var search = ""
+    @State private var picked: GameEvent?
+    @State private var busy: Int?
+    @State private var note: String?
+    private var found: [GameEvent] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        return GameEvent.all.filter { q.isEmpty ? $0.gen == gen : $0.name.localizedCaseInsensitiveContains(q) || $0.note.localizedCaseInsensitiveContains(q) }
+    }
+    var body: some View {
+        List {
+            if search.isEmpty { Section { Picker("Generation", selection: $gen) { ForEach(1..<6, id: \.self) { Text("Gen \($0)").tag($0) } }.pickerStyle(.segmented) } }
+            Section {
+                ForEach(found) { e in
+                    Button { choose(e) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) { Text(e.name); if !e.about.isEmpty { Text(e.about).font(.subheadline).foregroundStyle(.secondary) } }
+                            Spacer()
+                            if busy == e.id { ProgressView() } else if !search.isEmpty { Text("Gen \(e.gen)").font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .disabled(busy != nil).accessibilityIdentifier("event-\(e.name)")
+                }
+            } footer: { Text(found.isEmpty ? "No match." : "The files come from Project Pokémon's public events gallery, so you need to be online.") }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Pokémon, item or event")
+        .navigationTitle("Event list").navigationBarTitleDisplayMode(.inline)
+        .alert(picked?.name ?? "", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), presenting: picked) { e in
+            ForEach(bank.places.filter(e.fits)) { p in Button("Mystery Gift in \(p.title)") { get(e, p) } }
+            if e.canBank { Button("Straight into the bank") { get(e, nil) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { e in
+            let g = bank.places.filter(e.fits).compactMap(\.game).filter { StateSlot.auto($0).exists }
+            Text(g.isEmpty ? "Where should it go?" : "Where should it go? A game you put it in will start from the last save made inside it. Anything you've done since then is lost.")
+        }
+        .alert("Event list", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK") {} } message: { Text(note ?? "") }
+    }
+    private func choose(_ e: GameEvent) {
+        if bank.places.contains(where: e.fits) { picked = e }
+        else if e.canBank { get(e, nil) }
+        else { note = "This one has to be collected in the game. It needs a save from \(e.forGames)." }
+    }
+    private func get(_ e: GameEvent, _ p: PokeBank.Place?) {
+        busy = e.id
+        Task { @MainActor in
+            do {
+                let d = try await e.fetch()
+                if let p { try bank.gift(d, to: p); note = "It's in Mystery Gift in \(p.title). Open the game and talk to the delivery man in any \(p.gen == 4 ? "Poké Mart" : "Pokémon Center") to collect it." }
+                else { let (m, _) = try bank.add(file: d); note = "\(m.title), level \(m.level), is in the bank." }
+            } catch { note = error.localizedDescription }
+            busy = nil
+        }
     }
 }
 

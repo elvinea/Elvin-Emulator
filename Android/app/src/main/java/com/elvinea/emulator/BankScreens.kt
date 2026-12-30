@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -241,6 +242,8 @@ private fun DexPageScreen(p: DexPage, bank: PokeBank, back: () -> Unit, show: (P
 private fun EventsPage(bank: PokeBank, back: () -> Unit, go: (Page) -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope(); val prefs = Prefs.of(c)
     var tick by remember { mutableIntStateOf(0) }
+    var list by remember { mutableStateOf(false) }
+    var dropping by remember { mutableStateOf<Pair<PokeBank.Place, PokeBank.Gift>?>(null) }
     var codes by remember { mutableStateOf(prefs.getBoolean("showCheats", false)) }
     var note by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { us ->
@@ -252,12 +255,23 @@ private fun EventsPage(bank: PokeBank, back: () -> Unit, go: (Page) -> Unit) {
             } catch (e: Problem) { e.message ?: "" } catch (e: Exception) { "That file couldn't be read." }
         }
     }
+    if (list) return EventListPage(bank) { list = false; tick++ }
     Titled("Events", back) { inset ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = inset) {
             item {
-                Heading("Wonder Cards")
+                Button({ list = true }, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("event-list")) { Text("Event list") }
+                Hint("Real giveaways from Gen 1 to 5. Gen 4 and 5 cards go into your game's Mystery Gift, and you collect them there. Older ones go into the bank.")
+                for (p in bank.places.filter { it.games != 0 }) {
+                    val (cards, room) = remember(tick) { bank.gifts(p) }
+                    if (cards.isNotEmpty()) {
+                        Heading("Mystery Gift in ${p.title}: ${cards.size} of $room")
+                        for (g in cards) ListItem({ Text(g.title) }, supportingContent = { Text(if (g.waiting) "Waiting for you in the game" else "Collected") }, trailingContent = { IconButton({ dropping = p to g }) { Icon(Icons.Default.Delete, "Delete ${g.title}") } })
+                        Hint(if (p.gen == 4) "Collect them from the delivery man in any Poké Mart." else "Collect them from the delivery man in any Pokémon Center.")
+                    }
+                }
+                Heading("From a file")
                 Button({ pick.launch(arrayOf("*/*")) }, Modifier.padding(16.dp, 4.dp)) { Text("Add a card, Pokémon or save file") }
-                Hint("The files real giveaways used, for the DS games: .pcd, .pgt and .pgf. Single Pokémon saved by other tools work too: .pk1 to .pk5. Whatever's inside goes into the bank. A whole save (.sav) full of event Pokémon gets its own place in the bank, so you can move out the ones you want. Cards that give items don't work here yet.")
+                Hint("For files you already have: .pk1 to .pk5, .wc4, .pcd, .pgt and .pgf. The Pokémon goes into the bank. A whole save (.sav) full of event Pokémon gets its own place in the bank, so you can move out the ones you want.")
                 val hoenn = remember(tick) { bank.places.filter { it.gen == 3 || it.kind == 4 } }
                 if (hoenn.isEmpty()) { Heading("Event tickets"); Hint("Add a Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen save first.") }
                 for (p in hoenn) {
@@ -267,7 +281,7 @@ private fun EventsPage(bank: PokeBank, back: () -> Unit, go: (Page) -> Unit) {
                         if (has != 0) ListItem({ Text(PokeBank.tickets[i]) }, Modifier.clickable(has == PokeBank.CAN) { note = try { bank.give(i, p); if (i == 4) "The GS Ball is waiting. Walk into Goldenrod City's Pokémon Center and you'll be given it." else "${PokeBank.tickets[i]} is in the Key Items pocket. Take it to the ferry." } catch (e: Problem) { e.message }; tick++ }.testTag("ticket-$i-${p.id}"),
                             supportingContent = { Text(PokeBank.ticketFor[i]) }, trailingContent = { if (has == PokeBank.HAS) Icon(Icons.Default.Check, "You have it") })
                     }
-                    Hint(if (p.gen == 2) "You catch it yourself. Give the ball to Kurt in Azalea Town, come back a day later, then take it to the shrine in Ilex Forest." else "You catch these yourself. The ferry only runs once you've beaten the game.")
+                    Hint(when (p.kind) { 4 -> "You catch it yourself. Give the ball to Kurt in Azalea Town, come back a day later, then take it to the shrine in Ilex Forest."; 5 -> "You catch it yourself. Go to the harbour in Lilycove City once you've beaten the game."; 6 -> "You catch these yourself. Go to the harbour in Lilycove City. The Old Sea Map works as soon as you get there. The others need you to beat the game first."; else -> "You catch these yourself. Go to the harbour in Vermilion City once you have the Rainbow Pass." })
                 }
                 Heading("Codes")
                 Switched("Allow cheat codes", codes) { codes = it; prefs.edit().putBoolean("showCheats", it).apply() }
@@ -275,6 +289,55 @@ private fun EventsPage(bank: PokeBank, back: () -> Unit, go: (Page) -> Unit) {
                 if (codes) for (g in remember { Game.all() }) ListItem({ Text(g.title) }, Modifier.clickable { scope.launch(Dispatchers.Main.immediate) { withContext(Dispatchers.IO) { runCatching { Rom.load(g).also { CheatEngine.start(c) } } }.onSuccess { go(Page.Cheats(CheatList(g, it))) }.onFailure { note = (it as? Problem)?.message ?: "This game couldn't be opened." } } })
             }
         }
+    }
+    note?.let { Note(it) { note = null } }
+    dropping?.let { (p, g) ->
+        AlertDialog({ dropping = null }, { TextButton({ dropping = null; try { bank.removeGift(g.at, p) } catch (e: Problem) { note = e.message }; tick++ }) { Text("Delete") } }, dismissButton = { TextButton({ dropping = null }) { Text("Cancel") } }, title = { Text("Delete this card?") },
+            text = { Text(if (g.waiting) "You haven't collected ${g.title} yet. Deleting the card deletes the gift too." else "You've already collected this one, so you'll only lose the card.") })
+    }
+}
+
+/** Every giveaway the app knows. Picking one fetches it and puts it where it goes. */
+@Composable
+private fun EventListPage(bank: PokeBank, back: () -> Unit) {
+    val c = LocalContext.current; val scope = rememberCoroutineScope()
+    val all = remember { GameEvent.all(c) }
+    var gen by remember { mutableIntStateOf(4) }
+    var search by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf<GameEvent?>(null) }
+    var busy by remember { mutableStateOf<GameEvent?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val found = remember(gen, search) { val q = search.trim(); all.filter { if (q.isEmpty()) it.gen == gen else it.name.contains(q, true) || it.note.contains(q, true) } }
+    fun get(e: GameEvent, p: PokeBank.Place?) { picked = null; busy = e; scope.launch(Dispatchers.Main.immediate) {
+        note = try {
+            val d = withContext(Dispatchers.IO) { e.fetch() }
+            if (p != null) { bank.gift(d, p); "It's in Mystery Gift in ${p.title}. Open the game and talk to the delivery man in any ${if (p.gen == 4) "Poké Mart" else "Pokémon Center"} to collect it." }
+            else bank.add(d).let { "${it.title}, level ${it.level}, is in the bank." }
+        } catch (x: Problem) { x.message }
+        busy = null
+    } }
+    Titled("Event list", back) { inset ->
+        Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding())) {
+            SearchBox(search, "Pokémon, item or event") { search = it }
+            if (search.isBlank()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { for (g in 1..5) FilterChip(gen == g, { gen = g }, { Text("Gen $g") }) }
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = inset.calculateBottomPadding() + 16.dp)) {
+                items(found) { e ->
+                    ListItem({ Text(e.name) }, Modifier.clickable(busy == null) { if (bank.places.any(e::fits)) picked = e else if (e.canBank) get(e, null) else note = "This one has to be collected in the game. It needs a save from ${e.forGames}." }.testTag("event-${e.name}"),
+                        supportingContent = if (e.about.isEmpty()) null else ({ Text(e.about) }), trailingContent = { if (busy === e) CircularProgressIndicator(Modifier.size(22.dp)) else if (search.isNotBlank()) Text("Gen ${e.gen}") })
+                }
+                item { Hint(if (found.isEmpty()) "No match." else "The files come from Project Pokémon's public events gallery, so you need to be online.") }
+            }
+        }
+    }
+    picked?.let { e ->
+        val fit = bank.places.filter(e::fits)
+        AlertDialog({ picked = null }, { TextButton({ picked = null }) { Text("Cancel") } }, title = { Text(e.name) }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (fit.any { it.game?.auto?.exists == true }) "Where should it go? A game you put it in will start from the last save made inside it. Anything you've done since then is lost." else "Where should it go?")
+                for (p in fit) FilledTonalButton({ get(e, p) }, Modifier.fillMaxWidth()) { Text("Mystery Gift in ${p.title}") }
+                if (e.canBank) FilledTonalButton({ get(e, null) }, Modifier.fillMaxWidth()) { Text("Straight into the bank") }
+            }
+        })
     }
     note?.let { Note(it) { note = null } }
 }

@@ -448,6 +448,7 @@ struct Bank {
 	u8 *general, *storage; int gsize, ssize;
 	u32 at3;                            // which half is the newer
 	bool grown;                         // Gen 1's other boxes have been set up
+	bool gifted;                        // Gen 5's wonder cards have been changed
 };
 #define LIST1 0x462
 #define LIST2 0x44E
@@ -704,6 +705,7 @@ size_t bank_save(Bank* b, uint8_t* out) {
 		for (int i = 0; i < 24; ++i) sign5(b, 0x400 + i * 0x1000, 0xFF0, 0x13F2 + i * 0x1000, m + 2 + 2 * i);
 		sign5(b, 0x18E00, 0x534, 0x19336, m + 0x34);
 		if (two) sign5(b, 0x21400, 0x4DC, 0x218DE, m + 0x6C); else sign5(b, 0x21600, 0x4D4, 0x21AD6, m + 0x6E);
+		if (b->gifted) sign5(b, 0x1C800, 0xA94, 0x1D296, m + 0x44);
 		w16(d + (two ? 0x25FA2 : 0x23F9A), crc(d + m, two ? 0x94 : 0x8C));
 	}
 	memcpy(out, d, b->n);
@@ -737,6 +739,89 @@ int bank_ticket(Bank* b, int which, bool give) {
 	u8* flags = b->large + (g == BANK_RS ? 0x1220 : g == BANK_E ? 0x1270 : 0xEE0);
 	for (int i = 0; i < (g == BANK_RS ? 1 : 3) && fl[i]; ++i) flag(flags, fl[i]);
 	return BANK_TICKET_HAS;
+}
+
+// ---- Wonder Cards, put in the game's own Mystery Gift ----
+// This follows what the games do when a card arrives (pret's decompilations of Diamond, Platinum and HeartGold):
+// the card goes in one of 3 places, its gift in one of 8, and the gift remembers which card it came with.
+#define PGT 0x104
+#define PCD 0x358
+static u8* gifts4(Bank* b) { return b->general + (b->game == BANK_DP ? 0xA6D0 : b->game == BANK_PT ? 0xB4C0 : 0x9D3C); }
+static u8* pgt(Bank* b, int i) { return gifts4(b) + (b->game == BANK_DP ? 0x12C : 0x100) + i * PGT; }
+static u8* pcd(Bank* b, int i) { return pgt(b, 8) + i * PCD; }
+// Diamond and Pearl mark a place in use with a number. The later games go by the gift's type.
+static u8* mark(Bank* b, int i) { return gifts4(b) + 0x100 + 4 * i; }
+static bool used4(Bank* b, int i) { if (b->game == BANK_DP) return r32(mark(b, i)); int t = r16(i < 8 ? pgt(b, i) : pcd(b, i - 8)); return t > 0 && t < (b->game == BANK_PT ? 14 : 16); }
+static int link4(Bank* b, int card) { return b->game == BANK_DP ? card + 1 : card; }
+static int waiting(Bank* b, int card) { for (int i = 0; i < 8; ++i) if (used4(b, i) && (r16(pgt(b, i) + 2) & 3) == link4(b, card)) return i; return -1; }
+static u8* gifts5(Bank* b) { return b->d + 0x1C800; }
+static void swap5(Bank* b) { u8* g = gifts5(b); lcg(g, 0xA90, r32(g + 0xA90)); }
+static bool blank5(Bank* b) { const u8* g = gifts5(b); for (int i = 0; i < 0xA94; ++i) if (g[i]) return false; return true; }
+static bool used5(const u8* c) { for (int i = 0; i < 0xCC; ++i) if (c[i]) return true; return false; }
+static void title4(const u8* p, char* o, size_t max) { u16 w[40]; int k = 0; for (; k < 36; ++k) { u16 v = r16(p + 2 * k); if (v == 0xFFFF || !v) break; w[k] = v == 0xE000 ? ' ' : v < A4N && A4[v] ? A4[v] : '?'; } w[k] = 0; narrow(w, o, (int) max); }
+static void title5(const u8* p, char* o, size_t max) { u16 w[40]; int k = 0; for (; k < 37; ++k) { u16 v = r16(p + 2 * k); if (v == 0xFFFF || !v) break; w[k] = v < 32 || v == 0xFFFE ? ' ' : v; } w[k] = 0; narrow(w, o, (int) max); }
+int bank_version(Bank* b) { return b->gen == 5 ? b->d[0x1941F] : 0; }
+int bank_gifts(Bank* b, char* o, size_t max) {
+	size_t n = 0; if (max) *o = 0;
+	if (b->gen == 4) for (int i = 0; i < 3; ++i) {
+		char t[160] = ""; bool u = used4(b, 8 + i); if (u) title4(pcd(b, i) + PGT, t, sizeof t);
+		if (n < max) n += snprintf(o + n, max - n, "%s%d%s", i ? "\n" : "", !u ? 0 : waiting(b, i) < 0 ? 2 : 1, t);
+	}
+	if (b->gen == 5) {
+		bool none = blank5(b); if (!none) swap5(b);
+		for (int i = 0; i < 12; ++i) {
+			const u8* c = gifts5(b) + 0x100 + i * 0xCC; char t[160] = ""; bool u = !none && used5(c); if (u) title5(c + 0x60, t, sizeof t);
+			if (n < max) n += snprintf(o + n, max - n, "%s%d%s", i ? "\n" : "", !u ? 0 : c[0xB4] & 2 ? 2 : 1, t);
+		}
+		if (!none) swap5(b);
+	}
+	return b->gen == 4 ? 3 : b->gen == 5 ? 12 : 0;
+}
+int bank_gift(Bank* b, const uint8_t* d, size_t n, int day) {
+	if (b->gen == 4 && (n == PCD || n == PGT)) {
+		int type = r16(d), id = n == PCD ? r16(d + 0x150) : 0; u32 games = n == PCD ? r32(d + 0x14C) : 0;
+		if (type < 1 || type > 15 || id > 2046) return BANK_GIFT_BAD;
+		if (id >= 100 && id <= 152) games |= 0x1180;
+		if (games && !(games & (b->game == BANK_DP ? 0xC00 : b->game == BANK_PT ? 0x1000 : 0x180))) return BANK_GIFT_GAME;
+		if (type >= (b->game == BANK_HGSS ? 16 : b->game == BANK_PT ? 14 : 12)) return BANK_GIFT_GAME;
+		u8 c[PCD] = { 0 }; memcpy(c, d, n);
+		if ((type == 1 || type == 2) && !r32(c + 8 + 0x64)) { u8* q = c + 8; shut45(q); lcg(q + 136, 100, r32(q)); }   // kept scrambled in the save
+		int card = -1, gift = -1;
+		for (int i = 2; i >= 0; --i) if (!used4(b, 8 + i)) card = i; else if (n == PCD && r16(pcd(b, i) + 0x150) == id && !memcmp(pcd(b, i), c, 0x14C)) return BANK_GIFT_HAS;
+		for (int i = 7; i >= 0; --i) if (!used4(b, i)) gift = i;
+		if ((n == PCD && card < 0) || gift < 0) return BANK_GIFT_FULL;
+		if (n == PCD) {
+			c[0x348] = c[0x350] = 0; w32(c + 0x354, day);
+			memcpy(pcd(b, card), c, PCD); if (b->game == BANK_DP) w32(mark(b, 8 + card), 0xEDB88320);
+			flag(gifts4(b), id);
+		}
+		memcpy(pgt(b, gift), c, PGT); if (b->game == BANK_DP) w32(mark(b, gift), 0xEDB88320);
+		int l = n == PCD ? link4(b, card) : b->game == BANK_DP ? 0 : 3;
+		w16(pgt(b, gift) + 2, (r16(pgt(b, gift) + 2) & ~3) | l);
+		b->general[72] |= 1; flag(gifts4(b), 2047);                 // so Mystery Gift is on the menu, to look at or delete cards
+		return BANK_GIFT_OK;
+	}
+	if (b->gen == 5 && n == 0xCC) {
+		if (d[0xB3] < 1 || d[0xB3] > 3) return BANK_GIFT_BAD;
+		bool none = blank5(b); if (none) w32(gifts5(b) + 0xA90, 0x5EED0001); else swap5(b);
+		int at = -1, r = BANK_GIFT_OK;
+		for (int i = 11; i >= 0; --i) { const u8* c = gifts5(b) + 0x100 + i * 0xCC; if (!used5(c)) at = i; else if (!memcmp(c, d, 0xAC) && r16(c + 0xB0) == r16(d + 0xB0)) r = BANK_GIFT_HAS; }
+		if (r == BANK_GIFT_OK && at < 0) r = BANK_GIFT_FULL;
+		if (r == BANK_GIFT_OK) { u8* c = gifts5(b) + 0x100 + at * 0xCC; memcpy(c, d, 0xCC); c[0xB4] &= ~2; b->gifted = true; }
+		swap5(b); if (none && r != BANK_GIFT_OK) memset(gifts5(b), 0, 0xA94);
+		return r;
+	}
+	return n == PCD || n == PGT || n == 0xCC ? BANK_GIFT_GAME : BANK_GIFT_BAD;
+}
+bool bank_gift_remove(Bank* b, int i) {
+	if (b->gen == 4 && i >= 0 && i < 3 && used4(b, 8 + i)) {
+		int g = waiting(b, i);
+		if (g >= 0) { int id = r16(pcd(b, i) + 0x150); w16(pgt(b, g), 0); w16(pgt(b, g) + 2, r16(pgt(b, g) + 2) & ~3); if (b->game == BANK_DP) w32(mark(b, g), 0); if (id < 2047) gifts4(b)[id >> 3] &= ~(1 << (id & 7)); }
+		w16(pcd(b, i), 0); if (b->game == BANK_DP) w32(mark(b, 8 + i), 0);
+		return true;
+	}
+	if (b->gen == 5 && i >= 0 && i < 12 && !blank5(b)) { swap5(b); u8* c = gifts5(b) + 0x100 + i * 0xCC; bool u = used5(c); memset(c, 0, 0xCC); swap5(b); if (u) b->gifted = true; return u; }
+	return false;
 }
 
 // ---- files: event cards, and single Pokémon ----

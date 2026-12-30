@@ -191,6 +191,13 @@ final class UnitTests: XCTestCase {
         let raw = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "practice-c", withExtension: "sav"))), loose = try XCTUnwrap(b.keep(save: raw, name: "Events.sav")); XCTAssertEqual(loose.title, "Events"); XCTAssertTrue(loose.loose)
         XCTAssertNil(try b.keep(save: Data(count: 32768), name: "x.sav")); XCTAssertEqual(b.ticket(4, loose), 1); try b.give(4, loose); XCTAssertEqual(b.ticket(4, loose), 2); XCTAssertEqual(b.ticket(4, at(e)), 0)
         let all = try Data(contentsOf: Vault.exportAll(nil)); b.remove(loose); XCTAssertFalse(b.places.contains(loose)); _ = try Vault.restoreAll(all); b.load(); XCTAssertTrue(b.places.contains(loose)); XCTAssertEqual(b.ticket(4, loose), 2)
+        // Mystery Gift: a made-up Platinum card that gives an item, in, seen, full, and out again
+        XCTAssertGreaterThan(GameEvent.all.count, 250); let pt = try XCTUnwrap(PokeBank(practice: true).places.first { $0.id == "pt" }), w = PokeBank(practice: true)
+        func card(_ id: Int) -> Data { var d = Data(count: 0x358); d[0] = 3; d[4] = 1; d[0x104] = 0x2B; d[0x105] = 1; d[0x106] = 255; d[0x107] = 255; d[0x14D] = 0x10; d[0x150] = UInt8(id); d[0x152] = 13; return d }
+        for i in 1...3 { try w.gift(card(i), to: pt); XCTAssertEqual(w.gifts(pt).cards.count, i) }
+        XCTAssertEqual(w.gifts(pt).room, 3); XCTAssertEqual(w.gifts(pt).cards.first?.title, "A"); XCTAssertTrue(w.gifts(pt).cards.allSatisfy(\.waiting)); XCTAssertThrowsError(try w.gift(card(4), to: pt)) { XCTAssertTrue($0.localizedDescription.contains("full")) }
+        try w.removeGift(1, from: pt); XCTAssertEqual(w.gifts(pt).cards.map(\.id), [0, 2]); w.startAgain(); XCTAssertEqual(w.gifts(pt).cards.count, 0)
+        XCTAssertTrue(GameEvent.all.contains { $0.name == "Member Card" && $0.fits(pt) && !$0.canBank })
         // The Pokédex: Garchomp's in Platinum, and Haunter becomes Gengar by trade
         XCTAssertEqual(DexPage.all.count, 649); XCTAssertEqual(DexPage.at(94).from, 93); XCTAssertEqual(DexPage.at(94).how, "Trade"); XCTAssertEqual(DexPage.at(445).types, ["Dragon", "Ground"]); XCTAssertEqual(DexPage.at(133).to.count, 7)
         XCTAssertEqual(t.yours[445]?.map(\.place.id), ["pt", "b2w2"]); XCTAssertTrue(t.has(445)); XCTAssertFalse(t.has(150)); XCTAssertGreaterThan(t.dexCount, 20)

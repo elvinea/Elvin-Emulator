@@ -30,6 +30,8 @@ struct Mon: Identifiable, Equatable {
     struct Place: Identifiable, Hashable {
         let id: String, title: String, url: URL?, game: Game?
         let kind: Int, boxes: Int, slots: Int, party: Int, trainer: String, current: Int
+        /// Which games it counts as on an event's list. Diamond is 10, Platinum 12, HeartGold 7, White 20.
+        var games: Int = 0
         var isBank: Bool { url == nil }
         /// A save file of its own, with no game in the app.
         var loose: Bool { id.hasPrefix("save:") }
@@ -97,7 +99,7 @@ struct Mon: Identifiable, Equatable {
     private func place(_ u: URL, id: String, title: String, game: Game?) -> Place? {
         guard let s = try? SaveBox(u) else { return nil }
         let a = s.about
-        return Place(id: id, title: title, url: u, game: game, kind: a.kind, boxes: a.boxes, slots: a.slots, party: a.party, trainer: a.trainer, current: a.current)
+        return Place(id: id, title: title, url: u, game: game, kind: a.kind, boxes: a.boxes, slots: a.slots, party: a.party, trainer: a.trainer, current: a.current, games: a.kind == Int(BANK_DP) ? 0xC00 : a.kind == Int(BANK_PT) ? 0x1000 : a.kind == Int(BANK_HGSS) ? 0x180 : a.kind < Int(BANK_BW) ? 0 : (20...23).contains(s.version) ? 1 << s.version : a.kind == Int(BANK_BW) ? 0x300000 : 0xC00000)
     }
     /// Box -1 is the party.
     func mons(_ p: Place, box: Int) -> [Mon?] {
@@ -158,8 +160,8 @@ struct Mon: Identifiable, Equatable {
         let r = d.withUnsafeBytes { b -> Int32 in b.count > 0 ? bank_file(b.bindMemory(to: UInt8.self).baseAddress!, b.count, .random(in: 1...UInt32.max), Int32(c.year ?? 2026), Int32(c.month ?? 1), Int32(c.day ?? 1), &m, &t, 200) : 0 }
         switch r {
         case Int32(BANK_CARD_OK): _ = try hold(m, nil); load(); return (Mon(m), String(cString: t))
-        case Int32(BANK_CARD_ITEM): throw Failure(errorDescription: "That card gives an item or something else, not a Pokémon. The bank can only use Pokémon cards.")
-        case Int32(BANK_CARD_EGG): throw Failure(errorDescription: "That card gives an egg. The bank can't use egg cards from Black and White yet.")
+        case Int32(BANK_CARD_ITEM): throw Failure(errorDescription: "That card gives an item, not a Pokémon. Pick it from the event list instead, so it goes into your game's Mystery Gift.")
+        case Int32(BANK_CARD_EGG): throw Failure(errorDescription: "That card gives an egg. Pick it from the event list instead, so it goes into your game's Mystery Gift.")
         default: throw Failure(errorDescription: "That isn't a Wonder Card or Pokémon file the bank knows. It reads .pcd, .pgt, .pgf and .pk1 to .pk5 files.")
         }
     }
@@ -183,6 +185,32 @@ struct Mon: Identifiable, Equatable {
         guard let u = p.url else { return }
         let s = try SaveBox(u)
         guard s.ticket(i, give: true) == Int(BANK_TICKET_HAS) else { throw Failure(errorDescription: "There's no room for it in the Key Items pocket.") }
+        if let g = p.game { Vault.keep(g) }
+        try s.save(); touched(p); load()
+    }
+    // MARK: Wonder Cards in the game's own Mystery Gift
+    struct Gift: Identifiable { let id: Int, waiting: Bool, title: String }
+    func gifts(_ p: Place) -> (cards: [Gift], room: Int) {
+        guard p.games != 0, let u = p.url, let s = try? SaveBox(u) else { return ([], 0) }
+        let l = s.gifts
+        return (l.enumerated().compactMap { i, t in t.hasPrefix("0") ? nil : Gift(id: i, waiting: t.hasPrefix("1"), title: String(t.dropFirst())) }, l.count)
+    }
+    func gift(_ d: Data, to p: Place) throws {
+        guard let u = p.url else { return }
+        let s = try SaveBox(u)
+        switch s.gift(d) {
+        case Int(BANK_GIFT_OK): break
+        case Int(BANK_GIFT_FULL): throw Failure(errorDescription: "Mystery Gift is full in \(p.title). Collect a gift in the game, delete its card, then try again.")
+        case Int(BANK_GIFT_HAS): throw Failure(errorDescription: "That card is already in \(p.title).")
+        case Int(BANK_GIFT_GAME): throw Failure(errorDescription: "That event wasn't for \(p.title).")
+        default: throw Failure(errorDescription: "That card couldn't be read.")
+        }
+        if let g = p.game { Vault.keep(g) }
+        try s.save(); touched(p); load()
+    }
+    func removeGift(_ i: Int, from p: Place) throws {
+        guard let u = p.url else { return }
+        let s = try SaveBox(u); guard s.removeGift(i) else { return }
         if let g = p.game { Vault.keep(g) }
         try s.save(); touched(p); load()
     }
@@ -214,6 +242,30 @@ struct Mon: Identifiable, Equatable {
     }
 }
 
+/// A real giveaway. The list comes with the app. The file is fetched from Project Pokémon's public gallery when it's picked.
+struct GameEvent: Identifiable {
+    let id: Int, gen: Int, games: Int, name: String, note: String, path: String, canBank: Bool
+    private static let loaded: (base: String, all: [GameEvent]) = {
+        guard let u = Bundle.main.url(forResource: "events", withExtension: "json"), let d = try? Data(contentsOf: u), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let l = j["events"] as? [[Any]] else { return ("", []) }
+        return (j["base"] as? String ?? "", l.enumerated().compactMap { i, e in
+            guard e.count == 6, let g = e[0] as? Int, let v = e[1] as? Int, let n = e[2] as? String, let t = e[3] as? String, let p = e[4] as? String, let b = e[5] as? Int else { return nil }
+            return GameEvent(id: i, gen: g, games: v, name: n, note: t, path: p, canBank: b == 1)
+        })
+    }()
+    static var all: [GameEvent] { loaded.all }
+    /// "Diamond, Pearl, Platinum"
+    var forGames: String { [(0xC00, "Diamond, Pearl"), (0x1000, "Platinum"), (0x180, "HeartGold, SoulSilver"), (0x200000, "Black"), (0x100000, "White"), (0x800000, "Black 2"), (0x400000, "White 2")].filter { games & $0.0 != 0 }.map(\.1).joined(separator: ", ") }
+    var about: String { [note, forGames].filter { !$0.isEmpty }.joined(separator: "\n") }
+    func fits(_ p: PokeBank.Place) -> Bool { games & p.games != 0 }
+    func fetch() async throws -> Data {
+        guard let u = URL(string: Self.loaded.base + (path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path)) else { throw PokeBank.Failure(errorDescription: "That event couldn't be found.") }
+        let got: (Data, URLResponse)
+        do { got = try await URLSession.shared.data(for: URLRequest(url: u, timeoutInterval: 30)) } catch { throw PokeBank.Failure(errorDescription: "That event couldn't be downloaded. Check your connection.") }
+        guard (got.1 as? HTTPURLResponse)?.statusCode == 200, got.0.count < 4096 else { throw PokeBank.Failure(errorDescription: "The events gallery didn't have that file. Try again later.") }
+        return got.0
+    }
+}
+
 /// What there is to know about one kind of Pokémon.
 struct DexPage: Identifiable {
     let id: Int, name: String, types: [String], from: Int, how: String, to: [Int], gen: Int
@@ -239,6 +291,13 @@ final class SaveBox {
     }
     func get(_ box: Int, _ i: Int) -> BankMon? { var m = BankMon(); return bank_get(b, Int32(box), Int32(i), &m) ? m : nil }
     func put(_ box: Int, _ m: BankMon, at: Int = -1) -> Int { var m = m; return Int(bank_put(b, Int32(box), Int32(at), &m)) }
+    var version: Int { Int(bank_version(b)) }
+    var gifts: [String] { var t = [CChar](repeating: 0, count: 4000); let n = Int(bank_gifts(b, &t, 4000)); return n == 0 ? [] : String(cString: t).components(separatedBy: "\n") }
+    func gift(_ d: Data) -> Int {
+        let day = Int32(Date().timeIntervalSince(DateComponents(calendar: Calendar(identifier: .gregorian), year: 2000, month: 1, day: 1).date!) / 86400)
+        return d.withUnsafeBytes { r in r.bindMemory(to: UInt8.self).baseAddress.map { Int(bank_gift(b, $0, r.count, day)) } ?? 0 }
+    }
+    func removeGift(_ i: Int) -> Bool { bank_gift_remove(b, Int32(i)) }
     var dex: [UInt8] { var d = [UInt8](repeating: 0, count: 650); bank_dex(b, &d); return d }
     func take(_ box: Int, _ i: Int) -> Bool { bank_take(b, Int32(box), Int32(i)) }
     func ticket(_ i: Int, give: Bool) -> Int { Int(bank_ticket(b, Int32(i), give)) }

@@ -209,6 +209,15 @@ bool bank_evolve(BankMon* _Nonnull m);
 enum { BANK_TICKET_NO, BANK_TICKET_CAN, BANK_TICKET_HAS, BANK_TICKET_FULL };
 /// 0 Eon Ticket, 1 MysticTicket, 2 AuroraTicket, 3 Old Sea Map, 4 the GS Ball in Crystal
 int bank_ticket(Bank* _Nonnull b, int which, bool give);
+/// Gen 5's version number: 20 White, 21 Black, 22 White 2, 23 Black 2. 0 for other games.
+int bank_version(Bank* _Nonnull b);
+/// The Wonder Cards in the game's Mystery Gift. Returns how many it can hold (3 or 12), or 0 if it hasn't got one.
+/// A line for each place: 0 if it's empty, 1 waiting to be collected or 2 collected, then the card's title.
+int bank_gifts(Bank* _Nonnull b, char* _Nonnull out, size_t max);
+enum { BANK_GIFT_BAD, BANK_GIFT_OK, BANK_GIFT_GAME, BANK_GIFT_FULL, BANK_GIFT_HAS };
+/// Puts a Wonder Card file in the game's Mystery Gift, ready to collect from the delivery person. `day` is days since the start of 2000.
+int bank_gift(Bank* _Nonnull b, const uint8_t* _Nonnull d, size_t n, int day);
+bool bank_gift_remove(Bank* _Nonnull b, int place);
 enum { BANK_CARD_BAD, BANK_CARD_OK, BANK_CARD_ITEM, BANK_CARD_EGG };
 /// A Wonder Card file or a single Pokémon's file.
 int bank_file(const uint8_t* _Nonnull d, size_t n, uint32_t seed, int year, int month, int day, BankMon* _Nonnull o, char* _Nonnull title, size_t max);

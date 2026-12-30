@@ -18,6 +18,32 @@ class Mon(val data: ByteArray) {
     companion object { const val SIZE = 144 }
 }
 
+/** A real giveaway. The list comes with the app. The file is fetched from Project Pokémon's public gallery when it's picked. */
+class GameEvent(val gen: Int, val games: Int, val name: String, val note: String, private val path: String, val canBank: Boolean) {
+    /** "Diamond, Pearl, Platinum" */
+    val forGames get() = listOf(0xC00 to "Diamond, Pearl", 0x1000 to "Platinum", 0x180 to "HeartGold, SoulSilver", 0x200000 to "Black", 0x100000 to "White", 0x800000 to "Black 2", 0x400000 to "White 2").filter { games and it.first != 0 }.joinToString(", ") { it.second }
+    val about get() = listOf(note, forGames).filter { it.isNotEmpty() }.joinToString("\n")
+    fun fits(p: PokeBank.Place) = games and p.games != 0
+    fun fetch(): ByteArray {
+        val u = java.net.URL(base + path.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") })
+        try {
+            val c = u.openConnection() as java.net.HttpURLConnection; c.connectTimeout = 20000; c.readTimeout = 30000
+            try {
+                if (c.responseCode != 200) throw Problem("The events gallery didn't have that file. Try again later.")
+                return c.inputStream.use { it.upTo(4096) }
+            } finally { c.disconnect() }
+        } catch (e: IOException) { throw Problem("That event couldn't be downloaded. Check your connection.") }
+    }
+    companion object {
+        private var base = ""
+        private var list: List<GameEvent>? = null
+        fun all(c: Context): List<GameEvent> = list ?: org.json.JSONObject(c.assets.open("events.json").use { String(it.readBytes()) }).let { j ->
+            base = j.getString("base"); val l = j.getJSONArray("events")
+            (0 until l.length()).map { l.getJSONArray(it).let { e -> GameEvent(e.getInt(0), e.getInt(1), e.getString(2), e.getString(3), e.getString(4), e.getInt(5) == 1) } }.also { list = it }
+        }
+    }
+}
+
 /** What there is to know about one kind of Pokémon. */
 class DexPage(val id: Int) {
     val name: String; val types: List<String>; val from: Int; val how: String; val to: List<Int>; val gen: Int
@@ -37,6 +63,10 @@ class SaveBox(private val file: File) : AutoCloseable {
     val about: List<String> = String(Native.bankAbout(h)).split('\n')
     fun get(box: Int, i: Int): ByteArray? = Native.bankGet(h, box, i)
     fun put(box: Int, m: ByteArray, at: Int = -1) = Native.bankPut(h, box, at, m)
+    val version get() = Native.bankVersion(h)
+    val gifts: List<String> get() = String(Native.bankGifts(h)).let { if (it.isEmpty()) emptyList() else it.split('\n') }
+    fun gift(d: ByteArray) = Native.bankGift(h, d, java.time.LocalDate.of(2000, 1, 1).until(java.time.LocalDate.now(), java.time.temporal.ChronoUnit.DAYS).toInt())
+    fun removeGift(i: Int) = Native.bankGiftRemove(h, i)
     val dex: ByteArray get() = Native.bankDex(h)
     fun take(box: Int, i: Int) = Native.bankTake(h, box, i)
     fun ticket(i: Int, give: Boolean) = Native.bankTicket(h, i, give)
@@ -55,7 +85,7 @@ class SaveBox(private val file: File) : AutoCloseable {
  * A move is written to where it's going before it's taken from where it was, so a crash can leave two but never none.
  */
 class PokeBank(private val c: Context, val practice: Boolean = false) {
-    class Place(val id: String, val title: String, val file: File?, val game: Game?, val kind: Int, val boxes: Int, val slots: Int, val party: Int, val trainer: String, val current: Int) {
+    class Place(val id: String, val title: String, val file: File?, val game: Game?, val kind: Int, val boxes: Int, val slots: Int, val party: Int, val trainer: String, val current: Int, /** Which games it counts as on an event's list. Diamond is 10, Platinum 12, HeartGold 7, White 20. */ val games: Int = 0) {
         val isBank get() = file == null
         /** A save file of its own, with no game in the app. */
         val loose get() = id.startsWith("save:")
@@ -118,7 +148,7 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
             } } catch (e: Problem) { }
         }
     }
-    private fun place(f: File, id: String, title: String, g: Game?): Place? = try { SaveBox(f).use { s -> val a = s.about; Place(id, title, f, g, a[0].toInt(), a[1].toInt(), a[2].toInt(), a[3].toInt(), a[5], a[4].toInt()) } } catch (e: Problem) { null }
+    private fun place(f: File, id: String, title: String, g: Game?): Place? = try { SaveBox(f).use { s -> val a = s.about; Place(id, title, f, g, a[0].toInt(), a[1].toInt(), a[2].toInt(), a[3].toInt(), a[5], a[4].toInt(), when (val k = a[0].toInt()) { 8 -> 0xC00; 9 -> 0x1000; 10 -> 0x180; 11, 12 -> if (s.version in 20..23) 1 shl s.version else if (k == 11) 0x300000 else 0xC00000; else -> 0 }) } } catch (e: Problem) { null }
     /** Box -1 is the party. */
     fun mons(p: Place, box: Int): List<Mon?> = if (p.file == null) (0 until PER_BOX).map { held[box * PER_BOX + it]?.let(::Mon) }
         else try { SaveBox(p.file).use { s -> (0 until if (box < 0) 6 else p.slots).map { s.get(box, it)?.let(::Mon) } } } catch (e: Problem) { emptyList() }
@@ -164,8 +194,8 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
         val (y, mo, day) = today(); val r = Native.bankFile(d, (System.nanoTime() and 0x7FFFFFFF).toInt(), y, mo, day)
         when (r[0].toInt()) {
             1 -> { val m = r.copyOfRange(1, 1 + Mon.SIZE); hold(m); load(); return Mon(m) }
-            2 -> throw Problem("That card gives an item or something else, not a Pokémon. The bank can only use Pokémon cards.")
-            3 -> throw Problem("That card gives an egg. The bank can't use egg cards from Black and White yet.")
+            2 -> throw Problem("That card gives an item, not a Pokémon. Pick it from the event list instead, so it goes into your game's Mystery Gift.")
+            3 -> throw Problem("That card gives an egg. Pick it from the event list instead, so it goes into your game's Mystery Gift.")
             else -> throw Problem("That isn't a Wonder Card or Pokémon file the bank knows. It reads .pcd, .pgt, .pgf and .pk1 to .pk5 files.")
         }
     }
@@ -190,6 +220,23 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
         }
         load()
     }
+    class Gift(val at: Int, val waiting: Boolean, val title: String)
+    /** The Wonder Cards in a game's own Mystery Gift, and how many it can hold. */
+    fun gifts(p: Place): Pair<List<Gift>, Int> = if (p.games == 0 || p.file == null) emptyList<Gift>() to 0 else try { SaveBox(p.file).use { s -> val l = s.gifts; l.mapIndexedNotNull { i, t -> if (t.startsWith("0")) null else Gift(i, t.startsWith("1"), t.drop(1)) } to l.size } } catch (e: Problem) { emptyList<Gift>() to 0 }
+    fun gift(d: ByteArray, p: Place) {
+        SaveBox(p.file ?: return).use { s ->
+            when (s.gift(d)) {
+                1 -> {}
+                2 -> throw Problem("That event wasn't for ${p.title}.")
+                3 -> throw Problem("Mystery Gift is full in ${p.title}. Collect a gift in the game, delete its card, then try again.")
+                4 -> throw Problem("That card is already in ${p.title}.")
+                else -> throw Problem("That card couldn't be read.")
+            }
+            p.game?.let(Vault::keep); s.save(); p.game?.let(Vault::forget)
+        }
+        load()
+    }
+    fun removeGift(i: Int, p: Place) { SaveBox(p.file ?: return).use { s -> if (s.removeGift(i)) { p.game?.let(Vault::keep); s.save(); p.game?.let(Vault::forget) } }; load() }
     /** Practice only: put everything back how it was. */
     fun startAgain() { if (practice) { dir.deleteRecursively(); load() } }
 

@@ -11,5 +11,6 @@ $W/bank move $W/s || bad=1; $O read $W/s/*.moved || bad=1; same moved.pkhex move
 $O convert $W/s/pairs || bad=1
 $W/bank evolve $W/s || bad=1; $O read $W/s/*.evolved || bad=1; same evolved.pkhex evolved.mine
 $O cards $W/c; $W/bank cards $W/c || bad=1; $O event $W/c || bad=1
+$W/bank gifts $W/s $W/c || bad=1; $O gifts $W/s $W/c || bad=1; rm -f $W/s/g0*
 $O practice App/Resources; $W/bank self App/Resources || bad=1; mkdir -p $W/p; cp App/Resources/practice-*.sav $W/p/; $O read $W/p/*.sav || bad=1
 [ $bad = 0 ] && echo "all bank checks passed" || echo "BANK CHECKS FAILED"; exit $bad
