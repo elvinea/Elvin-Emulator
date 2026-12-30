@@ -67,7 +67,7 @@ final class WalkthroughTests: XCTestCase {
         tap(app.buttons["place-"]); shot("34-bank"); tap(app.buttons["Clamperl, level 25"]); tap(app.buttons["evolve"]); tap(app.buttons["Evolve"]); tap(app.buttons["OK"]); XCTAssertTrue(app.buttons["Huntail, level 25"].waitForExistence(timeout: 5))
         tap(app.buttons["events"]); XCTAssertTrue(app.buttons["ticket-0-Mushroom Demo.gba"].waitForExistence(timeout: 8)); shot("35-events"); tap(app.buttons["ticket-3-Mushroom Demo.gba"]); tap(app.buttons["OK"]); tap(app.buttons["Done"])
         tap(app.buttons["More"]); tap(app.buttons["Practise with pretend saves"]); XCTAssertTrue(app.buttons["place-pt"].waitForExistence(timeout: 10)); app.buttons["place-e"].swipeLeft(); tap(app.buttons["place-pt"]); shot("36-practice"); tap(app.buttons["Garchomp, level 52"]); app.swipeUp(); shot("37-practice-where"); tap(app.buttons["to-b2w2"]); tap(app.buttons["Move"]); tap(app.buttons["OK"])
-        tap(app.buttons["Leave the bank"].firstMatch); sleep(1); tap(app.buttons["Leave the bank"].firstMatch)
+        tap(app.buttons["Leave practice"]); sleep(1); tap(app.buttons["Leave the bank"])
         tap(app.buttons["Settings"]); shot("30-settings"); let s = app.switches["Show cheats"]; tap(s.switches.firstMatch.exists ? s.switches.firstMatch : s); tap(app.buttons["Done"])
         tap(app.buttons["Button Test"]); XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 8)); XCTAssertFalse(app.buttons["cheats"].exists); shot("38-no-cheats"); tap(app.buttons["Back to games"])
         XCUIDevice.shared.press(.home); sleep(1); app.activate()

@@ -40,7 +40,7 @@ struct BankView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Button { dismiss() } label: { RoundButton(symbol: "chevron.left", name: "Leave the bank") }
+            Button { dismiss() } label: { RoundButton(symbol: "chevron.left", name: bank.practice ? "Leave practice" : "Leave the bank") }
             Text(bank.practice ? "Practice bank" : "Bank").font(Look.font(27)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 0)
             Button { events = true } label: { RoundButton(symbol: "gift.fill", name: "Events") }.accessibilityIdentifier("events")
