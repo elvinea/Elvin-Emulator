@@ -41,6 +41,25 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Test on a simulated phone
+        id: phone
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: sh ./Android/ci-test.sh
+      # The simulated phone sometimes crashes. That gets one more go, but a test that really failed doesn't.
+      - name: See how that went
+        id: went
+        run: |
+          if [ "${{ steps.phone.outcome }}" = success ]; then exit 0; fi
+          if grep -q "FAILURES!!!" /tmp/out/tests.txt; then echo "a test failed"; exit 1; fi
+          echo "again=yes" >> "$GITHUB_OUTPUT"
+      - name: Test again on a new simulated phone
+        if: steps.went.outputs.again == 'yes'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
