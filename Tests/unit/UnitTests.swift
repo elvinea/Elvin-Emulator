@@ -193,7 +193,7 @@ final class UnitTests: XCTestCase {
         let all = try Data(contentsOf: Vault.exportAll(nil)); b.remove(loose); XCTAssertFalse(b.places.contains(loose)); _ = try Vault.restoreAll(all); b.load(); XCTAssertTrue(b.places.contains(loose)); XCTAssertEqual(b.ticket(4, loose), 2)
         // The Pokédex: Garchomp's in Platinum, and Haunter becomes Gengar by trade
         XCTAssertEqual(DexPage.all.count, 649); XCTAssertEqual(DexPage.at(94).from, 93); XCTAssertEqual(DexPage.at(94).how, "Trade"); XCTAssertEqual(DexPage.at(445).types, ["Dragon", "Ground"]); XCTAssertEqual(DexPage.at(133).to.count, 7)
-        XCTAssertEqual(t.yours[445]?.map(\.place.id), ["pt"]); XCTAssertTrue(t.has(445)); XCTAssertFalse(t.has(150)); XCTAssertGreaterThan(t.dexCount, 20)
+        XCTAssertEqual(t.yours[445]?.map(\.place.id), ["pt", "b2w2"]); XCTAssertTrue(t.has(445)); XCTAssertFalse(t.has(150)); XCTAssertGreaterThan(t.dexCount, 20)
     }
     private static func fake(_ p: PokeBank.Place, _ kind: Int) -> PokeBank.Place { .init(id: "x", title: "x", url: p.url, game: nil, kind: kind, boxes: 1, slots: 30, party: 0, trainer: "", current: 0) }
     /// An invite, end to end, on one machine.

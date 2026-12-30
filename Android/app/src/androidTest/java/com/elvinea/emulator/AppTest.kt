@@ -248,7 +248,7 @@ class AppTest {
         val all = Vault.zip(null); b.remove(loose); assertFalse(loose in b.places); Vault.restoreAll(all); b.load(); assertTrue(loose in b.places); assertEquals(2, b.ticket(4, loose))
         val t = PokeBank(c, true); assertEquals(6, t.places.size)
         assertEquals(649, DexPage.all.size); assertEquals(93, DexPage.at(94).from); assertEquals("Trade", DexPage.at(94).how); assertEquals(listOf("Dragon", "Ground"), DexPage.at(445).types); assertEquals(7, DexPage.at(133).to.size)
-        assertEquals(listOf("pt"), t.yours[445]!!.map { it.place.id }); assertFalse(t.has(150)); assertTrue(t.dexCount > 20)
+        assertEquals(listOf("pt", "b2w2"), t.yours[445]!!.map { it.place.id }); assertFalse(t.has(150)); assertTrue(t.dexCount > 20)
         for (g in listOf(e, g2, y, junk)) { g.path.delete(); g.save.delete(); File(Vault.folder, g.base).deleteRecursively() }; PokeBank.folder.deleteRecursively()
     }
     /** An invite, end to end, on one phone. */
