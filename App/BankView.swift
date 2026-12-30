@@ -247,7 +247,7 @@ struct EventsView: View {
                 Section {
                     Toggle("Allow cheat codes", isOn: $codes)
                     if codes { ForEach(library.games) { g in Button(g.title) { do { cheats = Launch(game: g, rom: try Rom.load(g)) } catch { note = error.localizedDescription } } } }
-                } header: { Text("Codes") } footer: { Text("For event codes from an Action Replay, GameShark or R4 list. Pick the game and add your code. This is the same switch as the one in Settings.") }
+                } header: { Text("Codes") } footer: { Text("For event codes from an Action Replay, GameShark or R4 list. Pick the game, then Codes from the web. A DS game can read an R4's usrcheat.dat there. This is the same switch as the one in Settings.") }
             }
             .navigationTitle("Events").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

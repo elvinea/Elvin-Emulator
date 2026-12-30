@@ -79,6 +79,33 @@ final class CheatEngine {
     func addWild(_ sets: [CheatSet], _ rom: Rom, _ mon: NamedID, _ level: Int) -> Added { decode(call("addWild", [CheatEngine.text(sets), CheatEngine.text(rom.info), mon.id, mon.name, level])) ?? Added(sets: nil, error: "Couldn't add that Pokémon.") }
 }
 
+/// The cheat list from an R4 card. Kept once it's been picked, so every DS game can use it.
+enum R4Cheats {
+    static let file = Folders.docs.appendingPathComponent("usrcheat.dat"), limit = 64 << 20
+    static var kept: Bool { FileManager.default.fileExists(atPath: file.path) }
+    struct Problem: LocalizedError { let errorDescription: String? }
+    static func isOne(_ d: Data) -> Bool { d.starts(with: Data("R4 CheatCode".utf8)) }
+    static func codes(_ d: Data, for g: Game) throws -> [CheatEngine.Found] {
+        var head = [UInt8](repeating: 0, count: 512), r: Int32 = 0
+        guard emu_identify(g.url.path, &head) == 3 else { throw Problem(errorDescription: "An R4 cheat file only has codes for DS games.") }
+        let p = d.withUnsafeBytes { b in b.bindMemory(to: UInt8.self).baseAddress.flatMap { cheat_pack($0, b.count, head, &r) } }
+        guard let p else {
+            switch r {
+            case Int32(PACK_NO_GAME): throw Problem(errorDescription: "That R4 file has no codes for this game.")
+            case Int32(PACK_OTHER): throw Problem(errorDescription: "That R4 file has this game, but not your exact version, so its codes wouldn't work.")
+            case Int32(PACK_SCRAMBLED): throw Problem(errorDescription: "That R4 file is scrambled. Look for one that isn't encrypted.")
+            default: throw Problem(errorDescription: "That isn't an R4 cheat file, or it's damaged.")
+            }
+        }
+        defer { free(p) }
+        var out: [CheatEngine.Found] = [], seen = Set<CheatEngine.Found>(), name = "", lines: [String] = []
+        func finish() { let f = CheatEngine.Found(n: name, l: lines); if !lines.isEmpty, seen.insert(f).inserted { out.append(f) } }
+        for l in String(cString: p).split(separator: "\n") { if l.hasPrefix("=") { finish(); name = String(l.dropFirst()); lines = [] } else { lines.append(String(l)) } }
+        finish()
+        return out
+    }
+}
+
 /// The cheats for the game being played. Every change is saved to its .cheats file straight away.
 @MainActor
 final class CheatList: ObservableObject {

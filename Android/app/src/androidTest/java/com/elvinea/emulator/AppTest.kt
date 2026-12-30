@@ -78,6 +78,19 @@ class AppTest {
         assertTrue(CheatEngine.find("<p>hi é</p>".repeat(60000), "NDS").isEmpty())
         assertEquals("https://raw.githubusercontent.com/a/b/m/c.txt", CheatEngine.fileLink("github.com/a/b/blob/m/c.txt"))
     }
+    /** An R4's cheat file, made here with one folder and one cheat in it. */
+    @Test fun r4File() {
+        val head = c.assets.open("testrom.nds").use { it.readBytes() }.copyOf(512); val rom = Rom(head, "x.nds", true)
+        val crc = java.util.zip.CRC32().apply { update(head) }.value.inv().toInt()
+        fun made(id: Int): ByteArray = java.nio.ByteBuffer.allocate(0x120 + 72 + 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            put("R4 CheatCode".toByteArray()); position(0x4C); putInt(0x594153D5); position(0x100); put(head, 12, 4); putInt(id); putInt(0x120); position(0x120)
+            put("Gam\u0000".toByteArray()); putInt(2); position(position() + 32); putInt(0x10000001); put("Money\u0000\u0000\u0000".toByteArray()); putInt(5); put("Max\u0000L\u0000\u0000\u0000".toByteArray()); putInt(2); putInt(0x02001234); putInt(0x000F423F)
+        }.array()
+        val f = R4Cheats.codes(made(crc), rom); assertEquals(listOf("Money: Max (L)"), f.map { it.name }); assertEquals(listOf("02001234 000F423F"), f[0].lines); assertTrue(R4Cheats.isOne(made(crc)))
+        try { R4Cheats.codes(made(1), rom); fail() } catch (e: Problem) { assertTrue(e.message!!.contains("exact version")) }
+        try { R4Cheats.codes(ByteArray(3), rom); fail() } catch (e: Problem) { }
+    }
+
     @Test fun badFiles() {
         val g = Game("junk.zip"); g.path.writeBytes(byteArrayOf(0x50, 0x4B, 3, 4, 0, 0))
         assertThrows(Problem::class.java) { Rom.load(g) }; assertThrows(Problem::class.java) { Rom.load(Game("missing.gba")) }

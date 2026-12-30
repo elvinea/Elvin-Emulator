@@ -203,6 +203,7 @@ private struct WebCodes: View {
     @State private var busy = false
     @State private var picking = false
     @State private var problem: String?
+    @State private var r4 = R4Cheats.kept
     @State private var found: [CheatEngine.Found] = []
     @State private var ticked = Set<CheatEngine.Found>()
     @State private var search = ""
@@ -225,7 +226,7 @@ private struct WebCodes: View {
             guard case .success(let u) = r else { return }
             let ok = u.startAccessingSecurityScopedResource()
             defer { if ok { u.stopAccessingSecurityScopedResource() } }
-            if let d = try? Data(contentsOf: u), d.count <= WebCodes.limit { use(d) } else { problem = "That file couldn't be read, or it's too big to be a list of codes." }
+            if let d = try? Data(contentsOf: u), d.count <= (R4Cheats.isOne(d) ? R4Cheats.limit : WebCodes.limit) { use(d) } else { problem = "That file couldn't be read, or it's too big to be a list of codes." }
         }
     }
 
@@ -235,6 +236,12 @@ private struct WebCodes: View {
             Section {
                 Button { if let u = CheatEngine.shared.searchLink(title, sys: list.rom.system) { openURL(u) } } label: { Label("Search for \(title) codes", systemImage: "magnifyingglass") }
             } footer: { Text("Opens in your browser. When you find a page with codes, copy its link, or copy the codes themselves, and come back here.") }
+            if list.rom.isDS {
+                Section {
+                    if r4 { Button { if let d = try? Data(contentsOf: R4Cheats.file) { use(d) } } label: { Label("Look in your R4 file", systemImage: "sdcard") } }
+                    Button { picking = true } label: { Label(r4 ? "Choose a different R4 file" : "Choose usrcheat.dat", systemImage: "folder") }
+                } header: { Text("From an R4 card") } footer: { Text("The file is in the __rpg or _rpg folder on the card, under cheats. You only need to pick it once.") }
+            }
             Section("Use a link") {
                 TextField("Link to the page or file", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 Button { Task { await fetch() } } label: { HStack { Text("Get codes"); if busy { Spacer(); ProgressView() } } }.disabled(busy || link.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -242,7 +249,7 @@ private struct WebCodes: View {
             Section {
                 PasteButton(payloadType: String.self) { t in Task { @MainActor in use(Data((t.first ?? "").utf8)) } }
                 Button { picking = true } label: { Label("Choose a file", systemImage: "folder") }
-            } header: { Text("Or use copied text or a file") } footer: { Text("Works with web pages, plain lists, RetroArch .cht files and mGBA .cheats files.") }
+            } header: { Text("Or use copied text or a file") } footer: { Text("Works with web pages, plain lists, RetroArch .cht files, mGBA .cheats files and R4 usrcheat.dat files.") }
         }
     }
 
@@ -268,6 +275,14 @@ private struct WebCodes: View {
 
     private static let limit = 8 << 20
     private func use(_ d: Data) {
+        if R4Cheats.isOne(d) {
+            do {
+                found = try R4Cheats.codes(d, for: list.game); ticked = []; problem = nil
+            } catch { problem = error.localizedDescription }
+            // Worth keeping even if this game isn't in it
+            try? d.write(to: R4Cheats.file, options: .atomic); r4 = R4Cheats.kept
+            return
+        }
         let text = String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
         let f = CheatEngine.shared.find(text, sys: list.rom.system)
         problem = f.isEmpty ? "No \(list.rom.isDS ? "Action Replay" : "cheat") codes for this kind of game were found there." : nil

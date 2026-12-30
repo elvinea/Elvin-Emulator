@@ -191,6 +191,17 @@ private fun WebCodes(list: CheatList, back: () -> Unit) {
     var ticked by remember { mutableStateOf(emptySet<CheatEngine.Found>()) }
     var q by remember { mutableStateOf("") }
     val title = (list.match?.title?.substringBefore(" (") ?: "").ifEmpty { list.game.title }
+    var r4 by remember { mutableStateOf(R4Cheats.file.exists()) }
+    fun look(get: () -> ByteArray) { if (!busy) scope.launch(Dispatchers.Main.immediate) {
+        busy = true; problem = null
+        withContext(Dispatchers.IO) { runCatching {
+            val d = get()
+            if (R4Cheats.isOne(d)) { runCatching { if (!R4Cheats.file.exists() || !R4Cheats.file.readBytes().contentEquals(d)) R4Cheats.file.writeSafely(d) }; R4Cheats.codes(d, list.rom) }   // worth keeping even if this game isn't in it
+            else if (d.size > WEB_LIMIT) throw Problem("That file is too big to be a list of codes.") else CheatEngine.find(String(d), list.rom.system)
+        } }.onSuccess { if (it.isEmpty()) problem = "No ${if (list.rom.isDs) "Action Replay" else "cheat"} codes for this kind of game were found there."; ticked = if (it.size == 1) it.toSet() else emptySet(); found = it }
+            .onFailure { problem = (it as? Problem)?.message ?: "That couldn't be read." }
+        r4 = R4Cheats.file.exists(); busy = false
+    } }
     fun use(get: () -> String) { if (!busy) scope.launch(Dispatchers.Main.immediate) {
         busy = true; problem = null
         withContext(Dispatchers.IO) { runCatching { CheatEngine.find(get(), list.rom.system) } }
@@ -198,7 +209,7 @@ private fun WebCodes(list: CheatList, back: () -> Unit) {
             .onFailure { problem = (it as? Problem)?.message ?: "That couldn't be read." }
         busy = false
     } }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) use { String(c.contentResolver.openInputStream(u)!!.use { it.upTo(WEB_LIMIT) }) } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) look { c.contentResolver.openInputStream(u)!!.use { it.upTo(R4Cheats.LIMIT) } } }
     if (found.isNotEmpty()) Titled("${found.size} found", { found = emptyList(); q = "" }, {
         TextButton({ if (list.take(CheatEngine.addFound(list.sets, found.filter { it in ticked }, list.rom.system))) back() }, enabled = ticked.isNotEmpty()) { Text(if (ticked.isEmpty()) "Add" else "Add ${ticked.size}") }
     }) { inset ->
@@ -219,6 +230,14 @@ private fun WebCodes(list: CheatList, back: () -> Unit) {
             problem?.let { Card2(it, true) }
             Button({ web.openUri(CheatEngine.searchLink(title, list.rom.system)) }, Modifier.fillMaxWidth().padding(16.dp, 8.dp)) { Text("Search for $title codes") }
             Hint("Opens in your browser. When you find a page with codes, copy its link, or copy the codes themselves, and come back here.")
+            if (list.rom.isDs) {
+                Heading("From an R4 card")
+                Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                    if (r4) FilledTonalButton({ look { R4Cheats.file.readBytes() } }, enabled = !busy) { Text("Look in your R4 file") }
+                    FilledTonalButton({ pick.launch(arrayOf("*/*")) }, enabled = !busy) { Text(if (r4) "Change" else "Choose usrcheat.dat") }
+                }
+                Hint("The file is in the __rpg or _rpg folder on the card, under cheats. You only need to pick it once.")
+            }
             Heading("Use a link")
             OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Link to the page or file") }, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri))
             Button({ use { fetchPage(link) } }, Modifier.padding(16.dp, 8.dp), enabled = link.isNotBlank() && !busy) { Text(if (busy) "Looking…" else "Get codes") }
@@ -227,7 +246,7 @@ private fun WebCodes(list: CheatList, back: () -> Unit) {
                 FilledTonalButton({ val t = clip.getText()?.text.orEmpty(); use { t } }, enabled = !busy) { Text("Paste") }
                 FilledTonalButton({ pick.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Choose a file") }
             }
-            Hint("Works with web pages, plain lists, RetroArch .cht files and mGBA .cheats files.")
+            Hint("Works with web pages, plain lists, RetroArch .cht files, mGBA .cheats files and R4 usrcheat.dat files.")
         } }
     }
 }

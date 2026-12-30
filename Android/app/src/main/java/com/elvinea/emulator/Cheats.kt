@@ -1,5 +1,6 @@
 package com.elvinea.emulator
 
+import java.io.File
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,29 @@ object CheatEngine {
 }
 
 /** The cheats for one game. Every change is saved to its .cheats file straight away. */
+/** The cheat list from an R4 card. Kept once it's been picked, so every DS game can use it. */
+object R4Cheats {
+    const val LIMIT = 64 shl 20
+    val file get() = File(Folders.root, "usrcheat.dat")
+    fun isOne(d: ByteArray) = d.size > 12 && String(d, 0, 12, Charsets.ISO_8859_1) == "R4 CheatCode"
+    fun codes(d: ByteArray, rom: Rom): List<CheatEngine.Found> {
+        if (!rom.isDs) throw Problem("An R4 cheat file only has codes for DS games.")
+        val r = Native.cheatPack(d, rom.data)
+        when (r[0].toInt()) {
+            1 -> {}
+            2 -> throw Problem("That R4 file has no codes for this game.")
+            3 -> throw Problem("That R4 file has this game, but not your exact version, so its codes wouldn't work.")
+            4 -> throw Problem("That R4 file is scrambled. Look for one that isn't encrypted.")
+            else -> throw Problem("That isn't an R4 cheat file, or it's damaged.")
+        }
+        val out = LinkedHashSet<CheatEngine.Found>(); var name = ""; var lines = mutableListOf<String>()
+        fun finish() { if (lines.isNotEmpty()) out += CheatEngine.Found(name, lines) }
+        for (l in String(r, 1, r.size - 1).split('\n')) if (l.startsWith("=")) { finish(); name = l.drop(1); lines = mutableListOf() } else if (l.isNotEmpty()) lines += l
+        finish()
+        return out.toList()
+    }
+}
+
 class CheatList(val game: Game, val rom: Rom) {
     var sets by mutableStateOf(emptyList<CheatSet>()); private set
     var match by mutableStateOf<CheatMatch?>(null)

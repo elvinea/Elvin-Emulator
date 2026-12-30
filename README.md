@@ -26,6 +26,9 @@ Open a game, tap **Link up**, then pick another game on the same phone, or **Hos
 
 Saves are only written once both phones have got past them, and a save under way when the connection drops is played out on both.
 
+### R4 cheat lists
+In a DS game: Cheats, then Codes from the web, then **Choose usrcheat.dat**. The app keeps the file and shows the codes for the exact version of each game.
+
 ### The Pokémon bank
 Tap the box on the shelf. Pick a game, tap a Pokémon, and move it to the bank or straight into another game. It reads the saves of every main game from Red and Blue to Black 2 and White 2 (not the Japanese or Korean ones).
 

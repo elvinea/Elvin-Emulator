@@ -289,6 +289,23 @@ final class UnitTests: XCTestCase {
         XCTAssertNotNil(CheatEngine.shared.searchLink("Pokémon Platinum", sys: "NDS"))
     }
 
+    /// An R4's cheat file, made here with one folder and one cheat in it.
+    func testR4File() throws {
+        let g = putDS("R4 Codes.nds"); var head = [UInt8](repeating: 0, count: 512); XCTAssertEqual(emu_identify(g.url.path, &head), 3)
+        func w(_ v: UInt32) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+        func made(_ id: UInt32) -> Data {
+            var d = Data("R4 CheatCode".utf8); d.append(Data(count: 0x4C - d.count)); d.append(w(0x594153D5)); d.append(Data(count: 0x100 - d.count))
+            d.append(Data(head[12..<16])); d.append(w(id)); d.append(w(0x120)); d.append(w(0)); d.append(Data(count: 0x120 - d.count))
+            d.append(Data("Gam\0".utf8)); d.append(w(2)); d.append(Data(count: 32)); d.append(w(0x1000_0001)); d.append(Data("Money\0\0\0".utf8)); d.append(w(5)); d.append(Data("Max\0L\0\0\0".utf8)); d.append(w(2)); d.append(w(0x0200_1234)); d.append(w(0x000F_423F))
+            return d
+        }
+        let ok = made(cheat_pack_id(head)); XCTAssertTrue(R4Cheats.isOne(ok))
+        let f = try R4Cheats.codes(ok, for: g); XCTAssertEqual(f.map(\.n), ["Money: Max (L)"]); XCTAssertEqual(f.first?.l, ["02001234 000F423F"])
+        XCTAssertNotNil(CheatEngine.shared.addFound([], f, sys: "NDS").sets)
+        XCTAssertThrowsError(try R4Cheats.codes(made(1), for: g)) { XCTAssertTrue($0.localizedDescription.contains("exact version")) }
+        XCTAssertThrowsError(try R4Cheats.codes(ok.dropLast(9), for: g)); XCTAssertThrowsError(try R4Cheats.codes(Data(), for: g))
+    }
+
     func testReleases() throws {
         let j = #"[{"assets":[{"id":7,"name":"Pokemon.Platinum.zip","size":9,"digest":"sha256:ab","updated_at":"2026-01-01T00:00:00Z","state":"uploaded"},{"id":8,"name":"notes.txt","size":1,"digest":null}]},{"assets":[{"id":9,"name":"pokemon.platinum.ZIP","size":9}]},{"assets":[]}]"#
         let f = try GameRepo.parseReleases(Data(j.utf8))

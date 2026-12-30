@@ -165,6 +165,12 @@ void emu_wire_close(EmuWire* _Nullable w);
 /// Finds a code anywhere in some text. 0 there's none, 1 an invite, 2 a reply.
 int emu_wire_read(const char* _Nonnull text, int* _Nonnull system, char* _Nonnull name, size_t max);
 
+// ---- R4 cheat files (usrcheat.dat) ----
+enum { PACK_NOT, PACK_OK, PACK_NO_GAME, PACK_OTHER, PACK_SCRAMBLED };   // OTHER: it has this game, but not this version
+/// `head` is the first 512 bytes of the DS game. Gives back lines of text to free: "=name", then that cheat's codes. NULL if there are none.
+char* _Nullable cheat_pack(const uint8_t* _Nonnull d, size_t n, const uint8_t* _Nonnull head, int* _Nonnull result);
+uint32_t cheat_pack_id(const uint8_t* _Nonnull head);
+
 // ---- the Pokémon bank ----
 // Works on a copy of a save, never on the file. Not thread-safe: use one from one thread at a time.
 typedef struct Bank Bank;

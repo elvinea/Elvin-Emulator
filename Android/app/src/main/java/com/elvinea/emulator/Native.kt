@@ -69,6 +69,7 @@ object Native {
     @JvmStatic external fun wireRun(w: Long, n: Long)
     @JvmStatic external fun wireClose(w: Long)
     @JvmStatic external fun wireRead(text: ByteArray): ByteArray?
+    @JvmStatic external fun cheatPack(d: ByteArray, head: ByteArray): ByteArray
     @JvmStatic external fun bankOpen(d: ByteArray): Long
     @JvmStatic external fun bankClose(b: Long)
     @JvmStatic external fun bankAbout(b: Long): ByteArray

@@ -264,7 +264,7 @@ private fun EventsPage(bank: PokeBank, back: () -> Unit, go: (Page) -> Unit) {
                 }
                 Heading("Codes")
                 Switched("Allow cheat codes", codes) { codes = it; prefs.edit().putBoolean("showCheats", it).apply() }
-                Hint("For event codes from an Action Replay, GameShark or R4 list. Pick the game and add your code. This is the same switch as the one in Settings.")
+                Hint("For event codes from an Action Replay, GameShark or R4 list. Pick the game, then Codes from the web. A DS game can read an R4's usrcheat.dat there. This is the same switch as the one in Settings.")
                 if (codes) for (g in remember { Game.all() }) ListItem({ Text(g.title) }, Modifier.clickable { scope.launch(Dispatchers.Main.immediate) { withContext(Dispatchers.IO) { runCatching { Rom.load(g).also { CheatEngine.start(c) } } }.onSuccess { go(Page.Cheats(CheatList(g, it))) }.onFailure { note = (it as? Problem)?.message ?: "This game couldn't be opened." } } })
             }
         }

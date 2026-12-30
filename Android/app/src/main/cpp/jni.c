@@ -276,6 +276,12 @@ F(jbyteArray, wireRead)(JNIEnv* v, jclass c, jbyteArray t) {
 	free(s);
 	return o[0] ? bytes(v, o, 2 + strlen(o + 2)) : NULL;
 }
+F(jbyteArray, cheatPack)(JNIEnv* v, jclass c, jbyteArray d, jbyteArray head) {
+	uint8_t h[512]; if ((*v)->GetArrayLength(v, head) < 512) return NULL; (*v)->GetByteArrayRegion(v, head, 0, 512, (jbyte*) h);
+	size_t n; char* p = copy(v, d, &n); int r; char* t = cheat_pack((uint8_t*) p, n, h, &r); free(p);
+	size_t k = t ? strlen(t) : 0; char* o = malloc(k + 1); o[0] = r; if (t) memcpy(o + 1, t, k);
+	jbyteArray a = bytes(v, o, k + 1); free(o); free(t); return a;
+}
 #define B(h) ((Bank*) (intptr_t) (h))
 static bool mon(JNIEnv* v, jbyteArray a, BankMon* m) { memset(m, 0, sizeof *m); if ((*v)->GetArrayLength(v, a) != (jsize) sizeof *m) return false; (*v)->GetByteArrayRegion(v, a, 0, sizeof *m, (jbyte*) m); return true; }
 F(jlong, bankOpen)(JNIEnv* v, jclass c, jbyteArray d) { size_t n; char* p = copy(v, d, &n); Bank* b = bank_open((uint8_t*) p, n); free(p); return (intptr_t) b; }
