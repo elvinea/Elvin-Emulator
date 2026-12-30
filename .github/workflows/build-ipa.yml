@@ -7,11 +7,7 @@ on:
 concurrency: {group: build, cancel-in-progress: true}
 jobs:
   ipa:
-    # Any one of these is enough. Asking for all three means whichever Mac frees up first does the job.
-    strategy:
-      fail-fast: false
-      matrix: {mac: [macos-15, macos-26, macos-15-intel]}
-    runs-on: ${{ matrix.mac }}
+    runs-on: macos-26
     timeout-minutes: 75
     permissions: {contents: write}
     steps:
@@ -33,7 +29,7 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/ElvinEmulator.app Payload/
           zip -qry GameShelf.ipa Payload && ls -la GameShelf.ipa
       - uses: actions/upload-artifact@v4
-        with: {name: "GameShelf-unsigned-ipa-${{ matrix.mac }}", path: GameShelf.ipa, if-no-files-found: error}
+        with: {name: "GameShelf-unsigned-ipa", path: GameShelf.ipa, if-no-files-found: error}
       - name: Engine checks
         id: engine
         continue-on-error: true   # the app tests below cover the engines too, so carry on and report both
@@ -54,10 +50,10 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/emu-shots && cd /tmp/emu-shots; { tail -c 200000 test.log > log.txt; rm -f test.log; } || true
-          echo "${{ matrix.mac }} engine=${{ steps.engine.outcome }}" > which.txt; ls -la
+          echo "macos-26 engine=${{ steps.engine.outcome }}" > which.txt; ls -la
           git init -q -b shots && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Screens from ${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "shots:screenshots-${{ matrix.mac }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "shots:screenshots-macos-26"
       - name: Publish the download link
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
