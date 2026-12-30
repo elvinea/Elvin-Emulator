@@ -30,7 +30,7 @@ struct BankView: View {
         .background(Look.wall(bank.practice).ignoresSafeArea())
         .onAppear { if at == nil { go(bank.places.first { start != nil && $0.game == start } ?? bank.places[0]) } }
         .sheet(item: $picked) { s in
-            if let at { MonView(bank: bank, mon: s.mon, place: at, box: box, slot: s.slot) { said in picked = nil; look(); if let said { note = said } } }
+            if let at { MonView(bank: bank, mon: s.mon, place: at, box: box, slot: s.slot) { said in picked = nil; look(); if let said { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { note = said } } } }
         }
         .sheet(isPresented: $events, onDismiss: look) { EventsView(bank: bank) }
         .fullScreenCover(isPresented: $practising) { BankView(practice: true).environmentObject(library) }
@@ -55,7 +55,7 @@ struct BankView: View {
         .padding(.horizontal, 16).padding(.top, 8)
     }
     private var places: some View {
-        ScrollView(.horizontal) {
+        ScrollViewReader { row in ScrollView(.horizontal) {
             HStack(spacing: 10) {
                 ForEach(bank.places) { p in
                     Button { go(p) } label: {
@@ -71,6 +71,7 @@ struct BankView: View {
             .padding(.horizontal, 16)
         }
         .scrollIndicators(.hidden)
+        .onChange(of: at?.id) { _, id in if let id { withAnimation { row.scrollTo(id) } } } }
     }
     private func pager(_ p: PokeBank.Place) -> some View {
         HStack {
@@ -137,7 +138,7 @@ struct MonView: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Pokémon", value: mon.name + (mon.gender == 0 ? " ♂" : mon.gender == 1 ? " ♀" : "") + (mon.shiny ? ", shiny" : ""))
+                    LabeledContent("Pokémon", value: kind)
                     LabeledContent("Level", value: "\(mon.level)")
                     if !mon.nature.isEmpty { LabeledContent("Nature", value: mon.nature); LabeledContent("Ability", value: mon.ability) }
                     if !mon.item.isEmpty { LabeledContent("Holding", value: mon.item) }
@@ -168,6 +169,7 @@ struct MonView: View {
         }
         .preferredColorScheme(.dark)
     }
+    private var kind: String { let sex = ["♂", "♀"]; return mon.name + (mon.gender < 2 ? " " + sex[mon.gender] : "") + (mon.shiny ? ", shiny" : "") }
     private func row(_ p: PokeBank.Place) -> some View {
         let r = Result { try bank.plan(mon, to: p) }
         var no: String?; if case .failure(let e) = r { no = e.localizedDescription }

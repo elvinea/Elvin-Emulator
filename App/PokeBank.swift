@@ -35,8 +35,8 @@ struct Mon: Identifiable, Equatable {
         static func == (a: Place, b: Place) -> Bool { a.id == b.id }
         func hash(into h: inout Hasher) { h.combine(id) }
     }
-    static let perBox = 30, bankBoxes = 40
-    static let folder = Folders.docs.appendingPathComponent("Bank", isDirectory: true)
+    nonisolated static let perBox = 30, bankBoxes = 40
+    nonisolated static let folder = Folders.docs.appendingPathComponent("Bank", isDirectory: true)
 
     let practice: Bool
     @Published private(set) var places: [Place] = []
@@ -53,7 +53,7 @@ struct Mon: Identifiable, Equatable {
     func load() {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         held = Self.unpack((try? Data(contentsOf: file)) ?? Data())
-        var p = [bank], no: [(Game, String)] = []
+        var p = [bank], no: [(game: Game, why: String)] = []
         if practice {
             for (k, t) in [("y", "Yellow"), ("c", "Crystal"), ("e", "Emerald"), ("pt", "Platinum"), ("b2w2", "Black 2")] {
                 let u = dir.appendingPathComponent("practice-\(k).sav")

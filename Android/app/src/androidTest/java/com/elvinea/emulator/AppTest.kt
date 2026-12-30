@@ -322,7 +322,7 @@ class AppTest {
         tapDesc("Clamperl, level 25"); await(hasTestTag("evolve")); shot("32-bank-one"); to(""); await(hasText("Move")); shot("33-bank-ask"); tap("Move"); tap("OK")
         ui.onNodeWithTag("place-").performClick(); await(hasContentDescription("Clamperl, level 25")); shot("34-bank"); tapDesc("Clamperl, level 25"); await(hasTestTag("evolve")); ui.onNodeWithTag("evolve").performClick(); tap("Evolve"); tap("OK"); await(hasContentDescription("Huntail, level 25"))
         tapDesc("Events"); await(hasText("Wonder Cards")); shot("35-events"); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Old Sea Map")); tap("Old Sea Map"); tap("OK"); ui.onNodeWithContentDescription("Back").performClick()
-        tapDesc("More"); tap("Practise with pretend saves"); await(hasTestTag("place-pt")); ui.onNodeWithTag("place-pt").performClick(); await(hasContentDescription("Garchomp, level 52")); shot("36-practice"); tapDesc("Garchomp, level 52"); await(hasText("Pokémon")); to("b2w2"); shot("37-practice-where"); tap("Move"); tap("OK")
+        tapDesc("More"); tap("Practise with pretend saves"); await(hasTestTag("place-pt")); ui.onNodeWithTag("place-pt").performScrollTo().performClick(); await(hasContentDescription("Garchomp, level 52")); shot("36-practice"); tapDesc("Garchomp, level 52"); await(hasText("Pokémon")); to("b2w2"); shot("37-practice-where"); tap("Move"); tap("OK")
         tapDesc("Leave the bank"); await(hasText("Bank")); tapDesc("Leave the bank"); await(hasContentDescription("Settings"))
         tapDesc("Add games"); tap("Copy from a repo"); await(hasText("Add repo")); shot("29-repos")
         ui.onNodeWithContentDescription("Back").performClick()

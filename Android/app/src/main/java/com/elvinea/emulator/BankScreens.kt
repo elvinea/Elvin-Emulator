@@ -3,6 +3,7 @@ package com.elvinea.emulator
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +13,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The bank: pick a place, look through its boxes, tap a Pokémon to move it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Unit) {
     val c = LocalContext.current
@@ -80,8 +84,10 @@ fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Un
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 6.dp), Arrangement.spacedBy(10.dp)) {
             for (p in bank.places) key(p.id) {
+                val seen = remember { BringIntoViewRequester() }
+                LaunchedEffect(p == at) { if (p == at) seen.bringIntoView() }
                 val ink = if (p == at) Look.ink else Color.White
-                Column(Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(if (p == at) Look.lime else Look.ink).clickable(role = Role.Tab) { open(p) }.semantics { selected = p == at }.testTag("place-${p.id}").padding(16.dp, 7.dp), Arrangement.Center) {
+                Column(Modifier.bringIntoViewRequester(seen).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(if (p == at) Look.lime else Look.ink).clickable(role = Role.Tab) { open(p) }.semantics { selected = p == at }.testTag("place-${p.id}").padding(16.dp, 7.dp), Arrangement.Center) {
                     Text(p.title, style = Look.text(17, color = ink), maxLines = 1)
                     Text(if (p.isBank) "${bank.count} kept" else "Gen ${p.gen}" + if (p.trainer.isEmpty()) "" else ", ${p.trainer}", style = Look.text(13, FontWeight.Medium, ink), maxLines = 1)
                 }
