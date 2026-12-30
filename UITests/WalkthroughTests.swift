@@ -16,6 +16,7 @@ final class WalkthroughTests: XCTestCase {
 
     private func quit() { if app.buttons["pad-menu"].waitForExistence(timeout: 8) { app.buttons["pad-menu"].tap() }; app.swipeUp(); tap(app.buttons["Leave game"]) }
 
+    /// If the simulated iPhone itself freezes partway ("Lost connection to the application"), run it again.
     func testWalkthrough() {
         app.launch()
         XCTAssertTrue(app.buttons["Kanto Demo"].waitForExistence(timeout: 20)); shot("01-games"); XCTAssertTrue(app.buttons["Add games"].exists)
