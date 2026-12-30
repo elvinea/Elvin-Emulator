@@ -10,6 +10,7 @@ struct LibraryView: View {
     @State private var showRepo = false
     @State private var showLink = false
     @State private var showSettings = false
+    @State private var showBank = false
     @State private var picking = false
     @State private var problem: String?
 
@@ -31,6 +32,7 @@ struct LibraryView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(item: $opened, onDismiss: library.refresh) { GameView(game: $0) }
         .fullScreenCover(item: $playing, onDismiss: library.refresh) { PlayerView(launch: $0) }
+        .fullScreenCover(isPresented: $showBank, onDismiss: library.refresh) { BankView() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data, .zip], allowsMultipleSelection: true) { r in
             if case .success(let u) = r { problem = library.add(u) }
         }
@@ -39,15 +41,16 @@ struct LibraryView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 20) {
-            tab("Game Boy", false); tab("DS", true)
+        HStack(alignment: .center, spacing: 8) {
+            tab("Game Boy", false).padding(.trailing, 8); tab("DS", true)
             Spacer(minLength: 0)
+            Button { showBank = true } label: { RoundButton(symbol: "archivebox.fill", name: "Bank") }.accessibilityIdentifier("bank")
             Button { showSettings = true } label: { RoundButton(symbol: "slider.horizontal.3", name: "Settings") }
             Menu {
                 Button { showRepo = true } label: { Label("Copy from a repo", systemImage: "arrow.down.circle") }
                 Button { showLink = true } label: { Label("Download from a link", systemImage: "link") }
                 Button { picking = true } label: { Label("Add from Files", systemImage: "folder") }
-            } label: { RoundButton(symbol: "plus", name: "Add games", fill: Look.lime, ink: Look.ink) }.accessibilityLabel("Add games").padding(.leading, -10)
+            } label: { RoundButton(symbol: "plus", name: "Add games", fill: Look.lime, ink: Look.ink) }.accessibilityLabel("Add games")
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
     }
@@ -122,6 +125,9 @@ struct GameView: View {
     @State private var linking: Launch?
     @State private var picture: UIImage?
     @State private var onCount = 0
+    @AppStorage(Pref.cheats) private var showCheats = false
+    @State private var bankable = false
+    @State private var banking = false
     @State private var slots: [StateSlot] = []
     @State private var slot: StateSlot?
     @State private var removing = false
@@ -152,9 +158,12 @@ struct GameView: View {
                 }
                 HStack(spacing: 12) {
                     Button { load { linking = Launch(game: game, rom: $0) } } label: { slab("link", Look.lime, "Link up", ds ? "Experimental" : "Trade, battle") }.accessibilityIdentifier("link")
-                    Button { load { cheats = Launch(game: game, rom: $0) } } label: { slab("star.fill", Look.gold, "Cheats", onCount == 0 ? "None on" : "\(onCount) switched on") }.accessibilityIdentifier("cheats")
+                    if bankable { Button { banking = true } label: { slab("archivebox.fill", Look.warm, "Bank", "Move Pokémon") }.accessibilityIdentifier("game-bank") }
                 }
                 .buttonStyle(.plain)
+                if showCheats {
+                    Button { load { cheats = Launch(game: game, rom: $0) } } label: { slab("star.fill", Look.gold, "Cheats", onCount == 0 ? "None on" : "\(onCount) switched on") }.accessibilityIdentifier("cheats").buttonStyle(.plain)
+                }
                 saves
             }
             .padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: 560).frame(maxWidth: .infinity)
@@ -164,6 +173,7 @@ struct GameView: View {
         .ignoresSafeArea(edges: .top)
         .onAppear(perform: look)
         .fullScreenCover(item: $playing, onDismiss: look) { PlayerView(launch: $0) }
+        .fullScreenCover(isPresented: $banking, onDismiss: look) { BankView(start: game) }
         .sheet(item: $cheats, onDismiss: look) { CheatsView(list: CheatList(game: $0.game, rom: $0.rom)) }
         .sheet(item: $linking) { l in LinkView(game: l.game, rom: l.rom) { go in linking = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { playing = go } } }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
@@ -266,6 +276,7 @@ struct GameView: View {
         library.refresh()
         picture = StateSlot.auto(game).image
         slots = (1...4).map { StateSlot(game: game, name: "\($0)") }
+        bankable = (try? SaveBox(game.saveURL)) != nil
         load(quiet: true) { onCount = CheatList(game: game, rom: $0).onCount }
         tick += 1
     }
@@ -414,6 +425,7 @@ struct RepoFilesView: View {
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(Pref.cheats) private var cheats = false
     @AppStorage(Pref.sound) private var sound = true
     @AppStorage(Pref.silent) private var silent = true
     @AppStorage(Pref.haptics) private var haptics = true
@@ -430,7 +442,7 @@ struct SettingsView: View {
                 Section {
                     Button("Back up every save") { do { zip = try Vault.exportAll(nil) } catch { note = error.localizedDescription } }
                     Button("Restore a backup") { picking = true }
-                } header: { Text("Saves") } footer: { Text("One zip with every game's save, save states and cheats. It works on the iPhone and Android versions of this app.") }
+                } header: { Text("Saves") } footer: { Text("One zip with the bank and every game's save, save states and cheats. It works on the iPhone and Android versions of this app.") }
                 Section {
                     Toggle("Game sound", isOn: $sound)
                     Toggle("Play sound in Silent Mode", isOn: $silent).disabled(!sound)
@@ -443,6 +455,7 @@ struct SettingsView: View {
                         Slider(value: $opacity, in: 0.2...1) { Text("Button strength when sideways") }
                     }
                 }
+                Section { Toggle("Show cheats", isOn: $cheats) } footer: { Text("Adds Cheats to each game and its menu. While this is off, no cheats run, even ones you've switched on before.") }
                 Section("Fast forward") {
                     Picker("Speed", selection: $speed) { ForEach([2, 3, 4, 6], id: \.self) { Text("\($0)×").tag($0) } }.pickerStyle(.segmented)
                 }
@@ -450,6 +463,7 @@ struct SettingsView: View {
                     LabeledContent("Version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                     Link("mGBA 0.10.5 by Jeffrey Pfau (MPL 2.0)", destination: URL(string: "https://github.com/mgba-emu/mgba")!)
                     Link("melonDS 1.1 by Arisotura and team (GPL 3)", destination: URL(string: "https://github.com/melonDS-emu/melonDS")!)
+                    Link("Pokémon save formats from PKHeX (GPL 3)", destination: URL(string: "https://github.com/kwsch/PKHeX")!)
                     Link("This app's source code (GPL 3)", destination: URL(string: "https://github.com/elvinea/Elvin-Emulator")!)
                     Link("Lettering: Chakra Petch by Cadson Demak (OFL)", destination: URL(string: "https://fonts.google.com/specimen/Chakra+Petch")!)
                     Link("Published codes: libretro database", destination: URL(string: "https://github.com/libretro/libretro-database")!)

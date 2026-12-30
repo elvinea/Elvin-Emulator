@@ -46,7 +46,7 @@ object Vault {
         }
     }
     /** "Where you'd got to" holds the old save in memory, so it has to go when the save changes, or it would bring the old one back. */
-    private fun forget(g: Game) { for (e in listOf("state", "png")) state(g, "auto", e).delete() }
+    fun forget(g: Game) { for (e in listOf("state", "png")) state(g, "auto", e).delete() }
     private fun writing(f: () -> Unit) { try { f() } catch (e: IOException) { throw Problem("That couldn't be written. Check the phone has free space.") } }
 
     /** Puts a save file in place for a game. Takes a plain save, or a backup zip. */
@@ -77,6 +77,7 @@ object Vault {
         val files = mutableListOf<Pair<String, File>>()
         for ((dir, name) in listOf(Folders.saves to "Saves/", Folders.cheats to "Cheats/")) dir.listFiles()?.sorted()?.forEach { if (it.isFile && !it.name.startsWith(".") && it.length() > 0 && (g == null || it.nameWithoutExtension == g.base)) files += name + it.name to it }
         Folders.states.listFiles()?.sorted()?.forEach { d -> if (d.isDirectory && (g == null || d.name == g.base)) d.listFiles()?.sorted()?.forEach { if (!it.name.startsWith(".") && it.length() > 0) files += "States/${d.name}/${it.name}" to it } }
+        if (g == null) File(PokeBank.folder, "bank.dat").let { if (it.exists()) files += "Bank/bank.dat" to it }
         if (files.isEmpty()) throw Problem("There's no save for this game yet. Save inside the game first.")
         return ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> for ((n, f) in files) { z.putNextEntry(ZipEntry(n)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() } } }.toByteArray()
     }
@@ -93,12 +94,14 @@ object Vault {
             if (p.any { it.isEmpty() || it.startsWith(".") || '\\' in it }) null
             else if (p.size == 2 && p[0] == "Saves" && ext == "sav") Triple(p[1].substringBeforeLast('.'), File(Folders.saves, p[1]), b)
             else if (p.size == 2 && p[0] == "Cheats" && ext == "cheats") Triple(p[1].substringBeforeLast('.'), File(Folders.cheats, p[1]), b)
+            else if (n == "Bank/bank.dat" && PokeBank.isBank(b)) Triple("", File(PokeBank.folder, "bank.dat"), b)
             else if (p.size == 3 && p[0] == "States" && (ext == "state" || ext == "png")) Triple(p[1], File(File(Folders.states, p[1]), p[2]), b)
             else null
         }
         if (files.isEmpty()) throw Problem(BAD_ZIP)
         val saves = files.filter { it.second.parentFile == Folders.saves }.map { it.first }.toSet()
-        for (b in files.map { it.first }.toSet()) { val g = Game("$b.gba"); keep(g); if (b in saves) forget(g) }
+        File(PokeBank.folder, "bank.dat").let { if (it.exists() && files.any { f -> f.first.isEmpty() }) it.copyTo(File(PokeBank.folder, "bank before restore.dat"), true) }
+        for (b in files.map { it.first }.filter { it.isNotEmpty() }.toSet()) { val g = Game("$b.gba"); keep(g); if (b in saves) forget(g) }
         writing { for ((_, f, b) in files) f.writeSafely(b) }
         return saves.size
     }

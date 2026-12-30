@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
@@ -82,8 +83,9 @@ fun Shelf(go: (Page) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Look.wall(ds))) {
         val across = maxOf(2, (maxWidth / 185.dp).toInt())
         Column(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
-            Row(Modifier.padding(20.dp, 8.dp, 20.dp, 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Tab("Game Boy", false, Modifier.testTag("tab-gb")); Spacer(Modifier.width(8.dp)); Tab("DS", true, Modifier.testTag("tab-ds")); Spacer(Modifier.weight(1f))
+            Row(Modifier.padding(20.dp, 8.dp, 20.dp, 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Tab("Game Boy", false, Modifier.testTag("tab-gb")); Tab("DS", true, Modifier.testTag("tab-ds")); Spacer(Modifier.weight(1f))
+                RoundButton(Icons.Default.Inventory2, "Bank") { go(Page.Bank(null)) }
                 RoundButton(Icons.Default.Tune, "Settings") { go(Page.Settings) }
                 Box {
                     RoundButton(Icons.Default.Add, "Add games", Look.lime, Look.ink) { add = true }
@@ -133,6 +135,7 @@ fun GamePage(g: Game, back: () -> Unit, go: (Page) -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     val picture by produceState<Bitmap?>(null, tick) { withContext(Dispatchers.Main) { value = withContext(Dispatchers.IO) { g.auto.picture() } } }
     var on by remember { mutableIntStateOf(0) }
+    val bankable = remember(tick) { PokeBank.readable(g) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
@@ -180,8 +183,9 @@ fun GamePage(g: Game, back: () -> Unit, go: (Page) -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Big(Icons.Default.Cable, Look.lime, "Link up", if (ds) "Experimental" else "Trade, battle", Modifier.weight(1f)) { load { go(Page.LinkUp(g, it)) } }
-                Big(Icons.Default.Star, Look.gold, "Cheats", if (on == 0) "None on" else "$on switched on", Modifier.weight(1f)) { load { go(Page.Cheats(CheatList(g, it))) } }
+                if (bankable) Big(Icons.Default.Inventory2, Look.warm, "Bank", "Move Pokémon", Modifier.weight(1f)) { go(Page.Bank(g)) }
             }
+            if (remember { Prefs.of(c).getBoolean("showCheats", false) }) Big(Icons.Default.Star, Look.gold, "Cheats", if (on == 0) "None on" else "$on switched on", Modifier.fillMaxWidth()) { load { go(Page.Cheats(CheatList(g, it))) } }
             Text("Saves", style = Look.text(21))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (n in 1..4) key(n, tick) {

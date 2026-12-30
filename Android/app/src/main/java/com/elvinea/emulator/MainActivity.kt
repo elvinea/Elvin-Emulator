@@ -104,13 +104,14 @@ fun AppTheme(content: @Composable () -> Unit) {
 /** Fills the app with the built-in test program, for the automated checks only. */
 object Demo {
     fun seed(c: Context) {
-        Prefs.of(c).edit().putBoolean("shelfDS", false).putString("linkName", "James").apply()
-        listOf(Folders.games, Folders.saves, Folders.cheats, Folders.states).forEach { it.deleteRecursively(); it.mkdirs() }
+        Prefs.of(c).edit().putBoolean("shelfDS", false).putString("linkName", "James").putBoolean("showCheats", true).apply()
+        listOf(Folders.games, Folders.saves, Folders.cheats, Folders.states, PokeBank.folder).forEach { it.deleteRecursively(); it.mkdirs() }
         val rom = c.assets.open("testrom.gba").use { it.readBytes() }
         for ((name, code) in listOf("Button Test" to "TEST", "Kanto Demo" to "BPRE", "Hyrule Demo" to "BZME", "Mushroom Demo" to "AA2E")) {
             code.toByteArray().copyInto(rom, 0xAC)
             Folders.games.resolve("$name.gba").writeBytes(rom)
         }
+        c.assets.open("practice-e.sav").use { Folders.saves.resolve("Mushroom Demo.sav").writeBytes(it.readBytes()) }
         val ds = c.assets.open("testrom.nds").use { it.readBytes() }
         "CPUE".toByteArray().copyInto(ds, 0x0C)
         Folders.games.resolve("Sinnoh Demo.nds").writeBytes(ds)

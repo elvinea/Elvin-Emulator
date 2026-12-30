@@ -39,12 +39,13 @@ fun Player(p: Page.Play, leave: () -> Unit) {
     val prefs = Prefs.of(c)
     val speed = prefs.getInt("speed", 3)
     val cheats = remember { CheatList(p.game, p.rom) }
+    val allowed = remember { Prefs.of(c).getBoolean("showCheats", false) }
     val sound = prefs.getBoolean("sound", true)
     val session = (p.link as? Cable.Phone)?.session
     val linked = p.link !is Cable.None
     val emu = remember {
         when (val l = p.link) {
-            is Cable.None -> Emulator.open(p.game, p.rom, cheats.text, sound)
+            is Cable.None -> Emulator.open(p.game, p.rom, if (allowed) cheats.text else "", sound)
             is Cable.Pair -> { Vault.keep(p.game); Vault.keep(l.game); Emulator.open(p.game, p.rom, l.game, l.rom, sound) }
             is Cable.Phone -> { if (p.rom.isDs) Vault.keep(p.game); l.session.box?.let { Emulator.open(c, p.game, p.rom, it, sound) } }
         }?.also { if ((!linked || p.rom.isDs) && p.from?.exists == true) it.load(p.from) }
@@ -91,7 +92,7 @@ fun Player(p: Page.Play, leave: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(Unit) {
         emu.onFrame = view::show
-        if (!linked) cheats.changed = emu::cheats
+        if (!linked && allowed) cheats.changed = emu::cheats
         emu.onLinkEnd = { why -> view.post { menu = false; over = LinkSession.why(why, friend) } }
         emu.onWaiting = { on -> view.post { waiting = on } }
         act.padListener = object : PadListener {
@@ -162,7 +163,7 @@ private fun GameMenu(game: Game, emu: Emulator, cheats: CheatList, fast: Boolean
         LazyColumn(Modifier.fillMaxSize(), contentPadding = inset) {
             item {
                 Button(close, Modifier.fillMaxWidth().padding(16.dp, 8.dp)) { Text("Keep playing") }
-                ListItem({ Text("Cheats") }, Modifier.clickable(onClick = openCheats), trailingContent = { if (cheats.onCount > 0) Text("${cheats.onCount} on") })
+                if (Prefs.of(LocalContext.current).getBoolean("showCheats", false)) ListItem({ Text("Cheats") }, Modifier.clickable(onClick = openCheats), trailingContent = { if (cheats.onCount > 0) Text("${cheats.onCount} on") })
                 Switched("Fast forward $speed×", fast, set = setFast)
                 if (emu.isDs) {
                     ListItem({ Text("Blow into the microphone") }, Modifier.clickable { emu.blow(); close() })

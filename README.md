@@ -26,6 +26,16 @@ Open a game, tap **Link up**, then pick another game on the same phone, or **Hos
 
 Saves are only written once both phones have got past them, and a save under way when the connection drops is played out on both.
 
+### The Pokémon bank
+Tap the box on the shelf. Pick a game, tap a Pokémon, and move it to the bank or straight into another game. It reads the saves of every main game from Red and Blue to Black 2 and White 2 (not the Japanese or Korean ones).
+
+- Pokémon move within a generation, or one generation up or down at a time. The app says what they'd lose or gain first.
+- Gen 1 to 2, 3 to 4 and 4 to 5 follow the real games' rules, except that Pokémon keep HM moves. Gen 2 to 3, and coming back down from Gen 3, 4 or 5, never existed, so those rules are the app's own.
+- **Evolve** does trade evolutions, including ones that need an item.
+- **Events** takes Wonder Cards (.pcd, .pgt, .pgf) and single Pokémon files (.pk1 to .pk5), and gives the Gen 3 ferry tickets.
+- Every save is copied before it changes. Changed games that store Pokémon differently are refused.
+- **Practise with pretend saves** is a safe place to try it.
+
 ### Over the internet
 Tap **Host online** and send the link. Your friend taps it (or copies it, then **Link up**, **Join with a link**), picks their game, and the two phones connect straight to each other. There's no server. If a router gets in the way, the app gives them a link to send back.
 
@@ -55,6 +65,7 @@ A and B match. For GBA, X is also B and Y is Start. For DS, X and Y match and th
 | `Tests/ds/run.sh` | DS engine checks, using a tiny original DS program |
 | `Tests/link/routers.py` | Two phones behind pretend home routers and mobile networks (Linux only) |
 | `docs` | The page an invite link opens |
+| `Tests/bank/run.sh` | Checks the bank against PKHeX (needs .NET 10 and a built PKHeX.Core) |
 | `Tests/link/run.sh` | Link cable, two-phone and DS wireless checks |
 | `Tests/cheats/run.sh` | Loads every bundled cheat into the engine |
 | `tools` | Rebuilds the cheat library |

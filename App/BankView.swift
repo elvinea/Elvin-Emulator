@@ -1,0 +1,252 @@
+import EmuCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The bank: pick a place, look through its boxes, tap a Pokémon to move it.
+struct BankView: View {
+    @StateObject private var bank: PokeBank
+    @EnvironmentObject private var library: Library
+    @Environment(\.dismiss) private var dismiss
+    private let start: Game?
+    @State private var at: PokeBank.Place?
+    @State private var box = 0
+    @State private var mons: [Mon?] = []
+    @State private var picked: Spot?
+    @State private var events = false
+    @State private var practising = false
+    @State private var why = false
+    @State private var note: String?
+    private struct Spot: Identifiable { let mon: Mon, slot: Int; var id: UUID { mon.id } }
+
+    init(start: Game? = nil, practice: Bool = false) { self.start = start; _bank = StateObject(wrappedValue: PokeBank(practice: practice)) }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            header
+            places
+            if let at { pager(at); grid(at) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Look.wall(bank.practice).ignoresSafeArea())
+        .onAppear { if at == nil { go(bank.places.first { start != nil && $0.game == start } ?? bank.places[0]) } }
+        .sheet(item: $picked) { s in
+            if let at { MonView(bank: bank, mon: s.mon, place: at, box: box, slot: s.slot) { said in picked = nil; look(); if let said { note = said } } }
+        }
+        .sheet(isPresented: $events, onDismiss: look) { EventsView(bank: bank) }
+        .fullScreenCover(isPresented: $practising) { BankView(practice: true).environmentObject(library) }
+        .alert("Bank", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK") {} } message: { Text(note ?? "") }
+        .alert("Games the bank can't use", isPresented: $why) { Button("OK") {} } message: { Text(bank.others.prefix(8).map { "\($0.game.title): \($0.why)" }.joined(separator: "\n\n")) }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: { RoundButton(symbol: "chevron.left", name: "Leave the bank") }
+            Text(bank.practice ? "Practice bank" : "Bank").font(Look.font(27)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            Button { events = true } label: { RoundButton(symbol: "gift.fill", name: "Events") }.accessibilityIdentifier("events")
+            Menu {
+                if bank.practice { Button { bank.startAgain(); if let f = bank.places.first { go(f) } } label: { Label("Put the practice saves back", systemImage: "arrow.counterclockwise") } }
+                else {
+                    Button { practising = true } label: { Label("Practise with pretend saves", systemImage: "graduationcap") }
+                    if !bank.others.isEmpty { Button { why = true } label: { Label("Where are my other games?", systemImage: "questionmark.circle") } }
+                }
+            } label: { RoundButton(symbol: "ellipsis", name: "More") }.accessibilityLabel("More")
+        }
+        .padding(.horizontal, 16).padding(.top, 8)
+    }
+    private var places: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                ForEach(bank.places) { p in
+                    Button { go(p) } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(p.title).font(Look.font(17)).lineLimit(1)
+                            Text(p.isBank ? "\(bank.count) kept" : p.trainer.isEmpty ? "Gen \(p.gen)" : "Gen \(p.gen), \(p.trainer)").font(Look.font(13, .medium)).lineLimit(1)
+                        }
+                        .foregroundStyle(p == at ? Look.ink : .white).padding(.horizontal, 16).frame(minHeight: 56).background(p == at ? Look.lime : Look.ink, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("place-\(p.id)").accessibilityAddTraits(p == at ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollIndicators(.hidden)
+    }
+    private func pager(_ p: PokeBank.Place) -> some View {
+        HStack {
+            Button { turn(-1, p) } label: { RoundButton(symbol: "arrow.left", name: "Previous box") }
+            Spacer()
+            Text(box < 0 ? "Party" : "Box \(box + 1)").font(Look.font(21)).foregroundStyle(.white).contentTransition(.numericText())
+            Spacer()
+            Button { turn(1, p) } label: { RoundButton(symbol: "arrow.right", name: "Next box") }
+        }
+        .padding(.horizontal, 16)
+    }
+    private func grid(_ p: PokeBank.Place) -> some View {
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(Array(mons.enumerated()), id: \.offset) { i, m in
+                    if let m { Button { picked = Spot(mon: m, slot: i) } label: { MonTile(mon: m) }.buttonStyle(.plain) }
+                    else { RoundedRectangle(cornerRadius: 14).fill(Look.under(bank.practice)).frame(height: 74).accessibilityHidden(true) }
+                }
+            }
+            .padding(.horizontal, 16)
+            if mons.allSatisfy({ $0 == nil }) { Text(p.isBank && bank.count == 0 ? "Nothing here yet. Pick a game above, then tap a Pokémon to move it." : "This one's empty.").font(Look.font(16, .medium)).foregroundStyle(.white).multilineTextAlignment(.center).padding(20) }
+            Text(bank.practice ? "These saves are pretend, so nothing here touches your games." : "The bank reads each game's own save. Save inside the game before you come here.").font(Look.font(14, .medium)).foregroundStyle(Look.soft).multilineTextAlignment(.center).padding(16)
+        }
+        .scrollIndicators(.hidden)
+    }
+    private func go(_ p: PokeBank.Place) { at = p; box = p.isBank ? 0 : p.current; look() }
+    private func turn(_ by: Int, _ p: PokeBank.Place) { let low = p.isBank ? 0 : -1, n = p.boxes - low; box = low + (box - low + by + n) % n; look() }
+    private func look() {
+        guard let p = at, let now = bank.places.first(where: { $0 == p }) ?? bank.places.first else { return }
+        at = now; mons = bank.mons(now, box: box)
+    }
+}
+
+struct MonTile: View {
+    let mon: Mon
+    private static let colours = [0xFF9D5C, 0x8FE08A, 0xFFD35C, 0x8FD8FF, 0xD5D0E6, 0xFF8FB8, 0xC3B2FF, 0x8DF0C4]
+    static func colour(_ m: Mon) -> Color { Color(hex: colours[(m.species * 5 + m.species / 8) % colours.count]) }
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(mon.title).font(Look.font(15)).lineLimit(1).minimumScaleFactor(0.6)
+            HStack(spacing: 3) {
+                Text("Lv \(mon.level)").font(Look.font(13, .semibold))
+                if mon.gender < 2 { Text(mon.gender == 0 ? "♂" : "♀").font(.system(size: 13, weight: .bold)) }
+                if mon.shiny { Image(systemName: "sparkles").font(.system(size: 12, weight: .bold)) }
+            }
+            if !mon.item.isEmpty { Capsule().fill(Look.ink.opacity(0.7)).frame(width: 18, height: 4) }
+        }
+        .foregroundStyle(Look.ink).padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 74).background(Self.colour(mon), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(mon.title), level \(mon.level)\(mon.shiny ? ", shiny" : "")").accessibilityAddTraits(.isButton)
+    }
+}
+
+/// One Pokémon: what it is, where it can go, and evolving it.
+struct MonView: View {
+    @ObservedObject var bank: PokeBank
+    let mon: Mon, place: PokeBank.Place, box: Int, slot: Int
+    let done: (String?) -> Void
+    @State private var asking: Ask?
+    @State private var problem: String?
+    @State private var releasing = false
+    private struct Ask: Identifiable { let to: PokeBank.Place?, title: String, text: String; var id: String { title } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Pokémon", value: mon.name + (mon.gender == 0 ? " ♂" : mon.gender == 1 ? " ♀" : "") + (mon.shiny ? ", shiny" : ""))
+                    LabeledContent("Level", value: "\(mon.level)")
+                    if !mon.nature.isEmpty { LabeledContent("Nature", value: mon.nature); LabeledContent("Ability", value: mon.ability) }
+                    if !mon.item.isEmpty { LabeledContent("Holding", value: mon.item) }
+                    LabeledContent("Trainer", value: "\(mon.trainer), \(String(format: "%05d", mon.number))")
+                    LabeledContent("Moves", value: mon.moves.joined(separator: ", "))
+                }
+                if !mon.evolves.isEmpty || !mon.needs.isEmpty {
+                    Section {
+                        if mon.evolves.isEmpty { Text("Needs to hold \(mon.needs) first").foregroundStyle(.secondary) }
+                        else { Button { ask(nil) } label: { Label("Evolve into \(mon.evolves)", systemImage: "sparkles") }.accessibilityIdentifier("evolve") }
+                    } header: { Text("Trade evolution") } footer: { Text(mon.evolves.isEmpty ? "Give it the item in its game, save, then come back." : "Just as if you'd traded it. If it's holding the item it needs, that gets used up.") }
+                }
+                Section {
+                    ForEach(bank.places.filter { $0 != place }) { p in row(p) }
+                } header: { Text("Move to") } footer: { Text("Gen 1 to 5 games count, one generation up or down at a time. To go further, move it into a game in between first.") }
+                if place.isBank { Section { Button("Release", role: .destructive) { releasing = true } } }
+            }
+            .navigationTitle(mon.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { done(nil) } } }
+            .alert(asking?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { a in
+                Button(a.to == nil ? "Evolve" : "Move") { act(a) }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text($0.text) }
+            .alert("Couldn't do that", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
+            .confirmationDialog("Release \(mon.title)?", isPresented: $releasing, titleVisibility: .visible) {
+                Button("Release", role: .destructive) { attempt { try bank.release(box: box, slot: slot); done("\(mon.title) was released.") } }
+            } message: { Text("It can't be brought back.") }
+        }
+        .preferredColorScheme(.dark)
+    }
+    private func row(_ p: PokeBank.Place) -> some View {
+        let r = Result { try bank.plan(mon, to: p) }
+        var no: String?; if case .failure(let e) = r { no = e.localizedDescription }
+        return Button { ask(p) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.title).foregroundStyle(no == nil ? Color.accentColor : .secondary)
+                if let no { Text(no).font(.subheadline).foregroundStyle(.secondary) } else if !p.isBank, p.gen != mon.gen { Text("Gen \(mon.gen) to Gen \(p.gen)").font(.subheadline).foregroundStyle(.secondary) }
+            }
+        }
+        .disabled(no != nil).accessibilityIdentifier("to-\(p.id)")
+    }
+    /// Says everything that'll change before anything does.
+    private func ask(_ p: PokeBank.Place?) {
+        var t: [String] = []
+        if let p { t = ((try? bank.plan(mon, to: p))?.notes ?? []).map { $0 + "." } }
+        let games = [place, p].compactMap { $0?.game }
+        if games.contains(where: { StateSlot.auto($0).exists }) { t.append((games.count > 1 ? "Both games" : games[0].title) + " will start from the last save made inside the game. Anything you've done since then is lost.") }
+        if !games.isEmpty { t.append("Loading an older save state would undo this. A copy of each save is kept under Restore.") }
+        asking = Ask(to: p, title: p.map { "Move \(mon.title) to \($0.title)?" } ?? "Evolve \(mon.title)?", text: t.joined(separator: "\n\n"))
+    }
+    private func act(_ a: Ask) {
+        attempt {
+            if let p = a.to { let b = try bank.move(mon, from: place, box: box, slot: slot, to: p); done("\(mon.title) is in \(p.title), Box \(b + 1).") }
+            else { try bank.evolve(mon, in: place, box: box, slot: slot); done("\(mon.title) evolved into \(mon.evolves).") }
+        }
+    }
+    private func attempt(_ f: () throws -> Void) { do { try f() } catch { problem = error.localizedDescription } }
+}
+
+/// Event Pokémon, three ways: cards, tickets and codes.
+struct EventsView: View {
+    @ObservedObject var bank: PokeBank
+    @EnvironmentObject private var library: Library
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(Pref.cheats) private var codes = false
+    @State private var picking = false
+    @State private var cheats: Launch?
+    @State private var note: String?
+    private var hoenn: [PokeBank.Place] { bank.places.filter { $0.gen == 3 } }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button { picking = true } label: { Label("Add a card or Pokémon file", systemImage: "doc.badge.plus") }
+                } header: { Text("Wonder Cards") } footer: { Text("The files real giveaways used, for the DS games: .pcd, .pgt and .pgf. Single Pokémon saved by other tools work too: .pk1 to .pk5. Whatever's inside goes into the bank. Cards that give items don't work here yet.") }
+                if hoenn.isEmpty { Section { Text("Add a Ruby, Sapphire, Emerald, FireRed or LeafGreen save first.").foregroundStyle(.secondary) } header: { Text("Event tickets") } }
+                ForEach(hoenn) { p in
+                    Section {
+                        ForEach(0..<4, id: \.self) { i in
+                            let has = bank.ticket(i, p)
+                            if has != Int(BANK_TICKET_NO) {
+                                Button { do { try bank.give(i, p); note = "\(PokeBank.tickets[i]) is in the Key Items pocket. Take it to the ferry." } catch { note = error.localizedDescription } } label: {
+                                    HStack { VStack(alignment: .leading, spacing: 2) { Text(PokeBank.tickets[i]); Text(PokeBank.ticketFor[i]).font(.subheadline).foregroundStyle(.secondary) }; Spacer(); if has == Int(BANK_TICKET_HAS) { Image(systemName: "checkmark").accessibilityLabel("You have it") } }
+                                }
+                                .disabled(has != Int(BANK_TICKET_CAN)).accessibilityIdentifier("ticket-\(i)-\(p.id)")
+                            }
+                        }
+                    } header: { Text("Tickets for \(p.title)") } footer: { Text("You catch these yourself. The ferry only runs once you've beaten the game.") }
+                }
+                Section {
+                    Toggle("Allow cheat codes", isOn: $codes)
+                    if codes { ForEach(library.games) { g in Button(g.title) { do { cheats = Launch(game: g, rom: try Rom.load(g)) } catch { note = error.localizedDescription } } } }
+                } header: { Text("Codes") } footer: { Text("For event codes from an Action Replay, GameShark or R4 list. Pick the game and add your code. This is the same switch as the one in Settings.") }
+            }
+            .navigationTitle("Events").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.data], allowsMultipleSelection: true) { r in
+                guard case .success(let us) = r else { return }
+                var said: [String] = []
+                for u in us {
+                    let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
+                    guard let d = try? Data(contentsOf: u) else { said.append("\(u.lastPathComponent) couldn't be read."); continue }
+                    do { let (m, _) = try bank.add(file: d); said.append("\(m.title), level \(m.level), is in the bank.") } catch { said.append("\(u.lastPathComponent): \(error.localizedDescription)") }
+                }
+                note = said.joined(separator: "\n\n")
+            }
+            .sheet(item: $cheats) { CheatsView(list: CheatList(game: $0.game, rom: $0.rom)) }
+            .alert("Events", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK") {} } message: { Text(note ?? "") }
+        }
+        .preferredColorScheme(.dark)
+    }
+}

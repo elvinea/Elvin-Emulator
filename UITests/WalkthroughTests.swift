@@ -61,7 +61,15 @@ final class WalkthroughTests: XCTestCase {
         tap(app.navigationBars["Cheats"].buttons.element(boundBy: 0)); tap(app.buttons["Keep playing"]); quit(); tap(app.buttons["Back to games"])
         tap(app.buttons["Add games"]); tap(app.buttons["Copy from a repo"]); shot("28-repos"); tap(app.buttons["Done"])
         tap(app.buttons["Add games"]); tap(app.buttons["Download from a link"]); XCTAssertTrue(app.textFields["game-link"].waitForExistence(timeout: 8)); shot("29-game-link"); tap(app.buttons["Done"])
-        tap(app.buttons["Settings"]); shot("30-settings"); tap(app.buttons["Done"])
+        // The bank: out of a game, evolved, and into another one up
+        tap(app.buttons["tab-gb"]); tap(app.buttons["bank"]); XCTAssertTrue(app.buttons["place-Mushroom Demo.gba"].waitForExistence(timeout: 10)); tap(app.buttons["place-Mushroom Demo.gba"]); shot("31-bank-game")
+        tap(app.buttons["Clamperl, level 25"]); XCTAssertTrue(app.buttons["evolve"].waitForExistence(timeout: 8)); shot("32-bank-one"); app.swipeUp(); tap(app.buttons["to-"]); XCTAssertTrue(app.buttons["Move"].waitForExistence(timeout: 5)); shot("33-bank-ask"); tap(app.buttons["Move"]); tap(app.buttons["OK"])
+        tap(app.buttons["place-"]); shot("34-bank"); tap(app.buttons["Clamperl, level 25"]); tap(app.buttons["evolve"]); tap(app.buttons["Evolve"]); tap(app.buttons["OK"]); XCTAssertTrue(app.buttons["Huntail, level 25"].waitForExistence(timeout: 5))
+        tap(app.buttons["events"]); XCTAssertTrue(app.buttons["ticket-0-Mushroom Demo.gba"].waitForExistence(timeout: 8)); shot("35-events"); tap(app.buttons["ticket-3-Mushroom Demo.gba"]); tap(app.buttons["OK"]); tap(app.buttons["Done"])
+        tap(app.buttons["More"]); tap(app.buttons["Practise with pretend saves"]); XCTAssertTrue(app.buttons["place-pt"].waitForExistence(timeout: 10)); tap(app.buttons["place-pt"]); shot("36-practice"); tap(app.buttons["Garchomp, level 52"]); app.swipeUp(); shot("37-practice-where"); tap(app.buttons["to-b2w2"]); tap(app.buttons["Move"]); tap(app.buttons["OK"])
+        tap(app.buttons["Leave the bank"].firstMatch); sleep(1); tap(app.buttons["Leave the bank"].firstMatch)
+        tap(app.buttons["Settings"]); shot("30-settings"); let s = app.switches["Show cheats"]; tap(s.switches.firstMatch.exists ? s.switches.firstMatch : s); tap(app.buttons["Done"])
+        tap(app.buttons["Button Test"]); XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 8)); XCTAssertFalse(app.buttons["cheats"].exists); shot("38-no-cheats"); tap(app.buttons["Back to games"])
         XCUIDevice.shared.press(.home); sleep(1); app.activate()
         XCTAssertTrue(app.buttons["tab-gb"].waitForExistence(timeout: 8))
     }

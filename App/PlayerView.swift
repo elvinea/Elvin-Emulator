@@ -97,7 +97,7 @@ struct PlayerView: View {
         PlayerView.playing = true
         let made: Emulator?
         switch launch.link {
-        case .none: made = Emulator(game: launch.game, rom: launch.rom, cheats: cheats.text)
+        case .none: made = Emulator(game: launch.game, rom: launch.rom, cheats: Pref.bool(Pref.cheats, false) ? cheats.text : "")
         case .pair(let g, let r): Vault.keep(launch.game); Vault.keep(g); made = Emulator(launch.game, launch.rom, with: g, r)
         case .phone(let s):
             if launch.rom.isDS { Vault.keep(launch.game) }
@@ -106,7 +106,7 @@ struct PlayerView: View {
         guard let e = made else { failed = true; return }
         if let from = launch.from, from.exists, !linked || launch.rom.isDS { _ = e.load(from: from) }
         emulator = e
-        if !linked { cheats.changed = { [weak e] in e?.setCheats($0) } }
+        if !linked, Pref.bool(Pref.cheats, false) { cheats.changed = { [weak e] in e?.setCheats($0) } }
         e.onWaiting = { waiting = $0 }
         let box = session?.box
         e.onLinkEnd = { why in menu = false; over = LinkSession.why(why, box?.peer(0) ?? "", "") }
@@ -177,9 +177,9 @@ struct GameMenu: View {
             List {
                 Section {
                     Button(action: close) { Label("Keep playing", systemImage: "play.fill") }
-                    NavigationLink { CheatsList(list: cheats) } label: {
+                    if Pref.bool(Pref.cheats, false) { NavigationLink { CheatsList(list: cheats) } label: {
                         HStack { Label("Cheats", systemImage: "star.fill"); Spacer(); if cheats.onCount > 0 { Text("\(cheats.onCount) on").foregroundStyle(.secondary) } }
-                    }
+                    } }
                     Toggle(isOn: $fast) { Label("Fast forward \(speed)×", systemImage: "forward.fill") }
                 }
                 if emulator.isDS {

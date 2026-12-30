@@ -210,6 +210,29 @@ class AppTest {
         assertFalse("only the host saved", Vault.hasSave(b)); assertTrue(a.auto.exists && b.auto.exists); SystemClock.sleep(1000); a.path.delete(); b.path.delete()
     }
 
+    /** The bank: every way in and out, on real files. */
+    @Test fun bank() {
+        PokeBank.folder.deleteRecursively()
+        fun seed(k: String, n: String) = Game(n).also { g -> g.path.writeText("x"); File(Folders.states, g.base).deleteRecursively(); c.assets.open("practice-$k.sav").use { g.save.writeBytes(it.readBytes()) } }
+        val e = seed("e", "Bank E.gba"); val g2 = seed("c", "Bank C.gbc"); val y = seed("y", "Bank Y.gb"); val junk = Game("Bank Junk.gba").also { it.path.writeText("x"); it.save.writeBytes(ByteArray(131072) { 7 }) }
+        val b = PokeBank(c); fun at(g: Game?) = b.places.first { it.id == (g?.file ?: "") }
+        assertTrue(b.others.any { it.first.file == junk.file }); assertEquals("Sam", at(e).trainer); assertEquals(2, at(g2).gen)
+        fun find(n: String, g: Game?): Triple<Mon, Int, Int>? { val p = at(g); for (x in (if (p.isBank) 0 else -1) until 4) b.mons(p, x).forEachIndexed { i, m -> if (m?.name == n) return Triple(m, x, i) }; return null }
+        fun refused(f: () -> Unit) = try { f(); fail("should have been refused") } catch (x: Problem) { assertFalse(x.message.isNullOrEmpty()) }
+        fun go(n: String, from: Game?, to: Game?) { val (m, x, i) = find(n, from)!!; b.move(m, at(from), x, i, at(to)); assertNull(find(n, from)); assertNotNull(find(n, to)) }
+        g2.auto.let { File(File(Folders.states, g2.base), "auto.state").apply { parentFile!!.mkdirs(); writeText("old") } }
+        go("Kadabra", g2, null); assertFalse(g2.auto.exists); assertTrue(Vault.kept(g2).isNotEmpty())
+        find("Kadabra", null)!!.let { (m, x, i) -> assertEquals("Alakazam", m.evolves); b.evolve(m, at(null), x, i) }
+        assertTrue(b.plan(find("Alakazam", null)!!.first, at(e)).notes.isNotEmpty()); go("Alakazam", null, e); assertEquals(0, b.count)
+        find("Alakazam", e)!!.first.let { assertEquals(3, it.gen); assertEquals(29, it.level); assertEquals("Sam", it.trainer); assertTrue(it.nature.isNotEmpty()) }
+        go("Alakazam", e, g2); go("Alakazam", g2, y); refused { b.plan(find("Togepi", g2)!!.first, at(y)) }; refused { b.plan(find("Latios", e)!!.first, at(y)) }
+        go("Latios", e, null); assertEquals(1, PokeBank(c).count); refused { b.add("no".toByteArray()) }; refused { b.add(ByteArray(0)) }
+        assertEquals(1, b.ticket(3, at(e))); b.give(3, at(e)); assertEquals(2, b.ticket(3, at(e))); assertEquals(0, b.ticket(3, at(g2)))
+        go("Pikachu", y, null); refused { val (m, x, i) = find("Squirtle", y)!!; b.move(m, at(y), x, i, at(null)) }; assertNotNull(find("Squirtle", y))
+        val zip = Vault.zip(null); b.release(0, 0); assertEquals(1, b.count); Vault.restoreAll(zip); b.load(); assertEquals(2, b.count)
+        assertEquals(6, PokeBank(c, true).places.size)
+        for (g in listOf(e, g2, y, junk)) { g.path.delete(); g.save.delete(); File(Vault.folder, g.base).deleteRecursively() }; PokeBank.folder.deleteRecursively()
+    }
     /** An invite, end to end, on one phone. */
     @Test fun invites() { LinkSession.near = true; invite() }
     /** The same, asking the router and the internet too. Run by itself, last: see ci-test.sh. */
@@ -293,6 +316,14 @@ class AppTest {
         (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).let { m -> s.onActivity { m.setPrimaryClip(android.content.ClipData.newPlainText("x", "Rare Candy\n94000130 FFFB0000\nD2000000 00000000\n\nMax Money\n02101D40 000F423F")) } }
         ui.waitForIdle(); tap("Paste"); await(hasText("2 found")); tap("Rare Candy"); shot("28-web-found"); tap("Add 1"); await(hasText("Added by you")); await(hasText("Rare Candy"))
         ui.onNodeWithContentDescription("Back").performClick(); await(hasText("Keep playing")); tap("Keep playing"); SystemClock.sleep(1000); leave(s); tapDesc("Back to games")
+        // The bank: out of a game, evolved, a ticket, and a practice move
+        tapDesc("Bank"); await(hasTestTag("place-Mushroom Demo.gba")); ui.onNodeWithTag("place-Mushroom Demo.gba").performClick(); await(hasContentDescription("Clamperl, level 25")); shot("31-bank-game")
+        fun to(id: String) { ui.onNode(hasScrollAction()).performScrollToNode(hasTestTag("to-$id")); ui.onNodeWithTag("to-$id").performClick() }
+        tapDesc("Clamperl, level 25"); await(hasTestTag("evolve")); shot("32-bank-one"); to(""); await(hasText("Move")); shot("33-bank-ask"); tap("Move"); tap("OK")
+        ui.onNodeWithTag("place-").performClick(); await(hasContentDescription("Clamperl, level 25")); shot("34-bank"); tapDesc("Clamperl, level 25"); await(hasTestTag("evolve")); ui.onNodeWithTag("evolve").performClick(); tap("Evolve"); tap("OK"); await(hasContentDescription("Huntail, level 25"))
+        tapDesc("Events"); await(hasText("Wonder Cards")); shot("35-events"); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Old Sea Map")); tap("Old Sea Map"); tap("OK"); ui.onNodeWithContentDescription("Back").performClick()
+        tapDesc("More"); tap("Practise with pretend saves"); await(hasTestTag("place-pt")); ui.onNodeWithTag("place-pt").performClick(); await(hasContentDescription("Garchomp, level 52")); shot("36-practice"); tapDesc("Garchomp, level 52"); await(hasText("Pokémon")); to("b2w2"); shot("37-practice-where"); tap("Move"); tap("OK")
+        tapDesc("Leave the bank"); await(hasText("Bank")); tapDesc("Leave the bank"); await(hasContentDescription("Settings"))
         tapDesc("Add games"); tap("Copy from a repo"); await(hasText("Add repo")); shot("29-repos")
         ui.onNodeWithContentDescription("Back").performClick()
         tapDesc("Add games"); tap("Download from a link"); await(hasText("Link to the game file"))

@@ -276,6 +276,22 @@ F(jbyteArray, wireRead)(JNIEnv* v, jclass c, jbyteArray t) {
 	free(s);
 	return o[0] ? bytes(v, o, 2 + strlen(o + 2)) : NULL;
 }
+#define B(h) ((Bank*) (intptr_t) (h))
+static bool mon(JNIEnv* v, jbyteArray a, BankMon* m) { memset(m, 0, sizeof *m); if ((*v)->GetArrayLength(v, a) != (jsize) sizeof *m) return false; (*v)->GetByteArrayRegion(v, a, 0, sizeof *m, (jbyte*) m); return true; }
+F(jlong, bankOpen)(JNIEnv* v, jclass c, jbyteArray d) { size_t n; char* p = copy(v, d, &n); Bank* b = bank_open((uint8_t*) p, n); free(p); return (intptr_t) b; }
+F(void, bankClose)(JNIEnv* v, jclass c, jlong b) { bank_close(B(b)); }
+F(jbyteArray, bankAbout)(JNIEnv* v, jclass c, jlong b) { BankAbout a; char o[200]; bank_about(B(b), &a); int n = snprintf(o, sizeof o, "%d\n%d\n%d\n%d\n%d\n%s", a.game, a.boxes, a.slots, a.party, a.current, a.trainer); return bytes(v, o, n); }
+F(jbyteArray, bankGet)(JNIEnv* v, jclass c, jlong b, jint box, jint i) { BankMon m; return bank_get(B(b), box, i, &m) ? bytes(v, &m, sizeof m) : NULL; }
+F(jint, bankPut)(JNIEnv* v, jclass c, jlong b, jint box, jint i, jbyteArray a) { BankMon m; return mon(v, a, &m) ? bank_put(B(b), box, i, &m) : -1; }
+F(jboolean, bankTake)(JNIEnv* v, jclass c, jlong b, jint box, jint i) { return bank_take(B(b), box, i); }
+F(jint, bankTicket)(JNIEnv* v, jclass c, jlong b, jint i, jboolean give) { return bank_ticket(B(b), i, give); }
+F(jbyteArray, bankSave)(JNIEnv* v, jclass c, jlong b, jint size) { uint8_t* p = malloc(size); bank_save(B(b), p); jbyteArray a = bytes(v, p, size); free(p); return a; }
+F(jbyteArray, bankText)(JNIEnv* v, jclass c, jbyteArray a) { BankMon m; char o[700]; mon(v, a, &m); bank_text(&m, o, sizeof o); return bytes(v, o, strlen(o)); }
+F(jbyteArray, bankEvolve)(JNIEnv* v, jclass c, jbyteArray a) { BankMon m; return mon(v, a, &m) && bank_evolve(&m) ? bytes(v, &m, sizeof m) : NULL; }
+// How it went, the Pokémon, then what to say
+static jbyteArray result(JNIEnv* v, int r, const BankMon* m, const char* t) { char o[1 + sizeof(BankMon) + 700]; size_t n = strlen(t); o[0] = r; memcpy(o + 1, m, sizeof *m); memcpy(o + 1 + sizeof *m, t, n); return bytes(v, o, 1 + sizeof *m + n); }
+F(jbyteArray, bankConvert)(JNIEnv* v, jclass c, jbyteArray a, jint game, jint y, jint mo, jint d) { BankMon m, o; char t[600]; memset(&o, 0, sizeof o); mon(v, a, &m); int r = bank_convert(&m, game, y, mo, d, &o, t, sizeof t); return result(v, r, &o, r ? bank_why(r) : t); }
+F(jbyteArray, bankFile)(JNIEnv* v, jclass c, jbyteArray a, jint seed, jint y, jint mo, jint d) { size_t n; char* p = copy(v, a, &n); BankMon o; char t[200]; int r = bank_file((uint8_t*) p, n, seed, y, mo, d, &o, t, sizeof t); free(p); return result(v, r, &o, t); }
 F(void, dsIdentity)(JNIEnv* v, jclass c, jint id) { emu_ds_identity(id); }
 F(void, dsUnlink)(JNIEnv* v, jclass c, jlong h) { emu_ds_link(E(h), NULL, NULL); }
 

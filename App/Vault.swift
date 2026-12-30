@@ -56,7 +56,7 @@ enum Vault {
         } catch { throw Problem.disk }
     }
     /// "Where you'd got to" holds the old save in memory, so it has to go when the save changes, or it would bring the old one back.
-    private static func forget(_ g: Game) { for u in [StateSlot.auto(g).url, StateSlot.auto(g).picture] { try? fm.removeItem(at: u) } }
+    static func forget(_ g: Game) { for u in [StateSlot.auto(g).url, StateSlot.auto(g).picture] { try? fm.removeItem(at: u) } }
 
     /// Puts a save file in place for a game. Takes a plain save, or a backup zip.
     static func restore(_ d: Data, name: String, to g: Game) throws {
@@ -102,6 +102,7 @@ enum Vault {
             }
         }
         add(Folders.saves, "Saves/"); add(Folders.states, "States/"); add(Folders.cheats, "Cheats/")
+        if g == nil, let b = try? Data(contentsOf: PokeBank.folder.appendingPathComponent("bank.dat")) { files.append(.init(name: "Bank/bank.dat", data: b)) }
         guard !files.isEmpty else { throw Problem.none }
         return try out((g?.base ?? "Game Shelf") + " backup.zip") { try Zip.write(files).write(to: $0) }
     }
@@ -112,12 +113,15 @@ enum Vault {
             guard p.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("\\") }) else { return nil }
             if p.count == 2, p[0] == "Saves", ext == "sav" { return (f, Folders.saves.appendingPathComponent(p[1])) }
             if p.count == 2, p[0] == "Cheats", ext == "cheats" { return (f, Folders.cheats.appendingPathComponent(p[1])) }
+            if p == ["Bank", "bank.dat"], f.data.starts(with: Data("GSB1".utf8)) { return (f, PokeBank.folder.appendingPathComponent("bank.dat")) }
             if p.count == 3, p[0] == "States", ["state", "png"].contains(ext) { return (f, Folders.states.appendingPathComponent(p[1]).appendingPathComponent(p[2])) }
             return nil
         }
         guard !files.isEmpty else { throw Problem.badZip }
-        let bases = Set(files.map { (f, u) in f.name.hasPrefix("States/") ? u.deletingLastPathComponent().lastPathComponent : u.deletingPathExtension().lastPathComponent })
+        let bases = Set(files.filter { !$0.0.name.hasPrefix("Bank/") }.map { (f, u) in f.name.hasPrefix("States/") ? u.deletingLastPathComponent().lastPathComponent : u.deletingPathExtension().lastPathComponent })
         for b in bases { let g = Game(file: b + ".gba"); keep(g); if files.contains(where: { $0.0.name == "Saves/\(b).sav" }) { forget(g) } }
+        let now = PokeBank.folder.appendingPathComponent("bank.dat"), was = PokeBank.folder.appendingPathComponent("bank before restore.dat")
+        if files.contains(where: { $0.0.name.hasPrefix("Bank/") }), fm.fileExists(atPath: now.path) { try? fm.removeItem(at: was); try? fm.copyItem(at: now, to: was) }
         do {
             for (f, u) in files { try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try f.data.write(to: u, options: .atomic) }
         } catch { throw Problem.disk }

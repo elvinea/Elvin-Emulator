@@ -56,6 +56,7 @@ sealed interface Page {
     class LinkUp(val game: Game, val rom: Rom, val invite: String? = null) : Page
     class Join(val code: String, val note: FarWire.Note) : Page
     class Cheats(val list: CheatList) : Page
+    class Bank(val from: Game?, val practice: Boolean = false) : Page
 }
 /** What a game's linked to, if anything. */
 sealed interface Cable { data object None : Cable; class Pair(val game: Game, val rom: Rom) : Cable; class Phone(val session: LinkSession) : Cable }
@@ -84,6 +85,7 @@ fun Home() {
         is Page.Files -> RepoFiles(p.repo) { page = Page.Repos }
         is Page.Play -> key(p) { Player(p) { page = Page.One(p.game) } }
         is Page.Cheats -> CheatPages(p.list) { page = Page.One(p.list.game) }
+        is Page.Bank -> key(p) { BankPage(p.from, p.practice, { page = if (p.practice) Page.Bank(null) else p.from?.let { Page.One(it) } ?: Page.Shelf }) { page = it } }
         is Page.One -> key(p) { GamePage(p.game, { page = Page.Shelf }) { page = it } }
         is Page.Join -> key(p) { JoinPage(p, { page = Page.Shelf }) { page = it } }
         is Page.LinkUp -> LinkPage(p.game, p.rom, p.invite, { page = Page.One(p.game) }) { page = it }
@@ -236,6 +238,7 @@ private fun SettingsPage(back: () -> Unit) {
     }
     note?.let { Note(it) { note = null } }
     var sound by remember { mutableStateOf(p.getBoolean("sound", true)) }
+    var cheats by remember { mutableStateOf(p.getBoolean("showCheats", false)) }
     var smooth by remember { mutableStateOf(p.getBoolean("smooth", false)) }
     var haptics by remember { mutableStateOf(p.getBoolean("haptics", true)) }
     var strength by remember { mutableFloatStateOf(p.getFloat("strength", 0.6f)) }
@@ -246,19 +249,23 @@ private fun SettingsPage(back: () -> Unit) {
                 Heading("Saves")
                 ListItem({ Text("Back up every save") }, Modifier.combinedClickableSimple { try { zip = Vault.zip(null); out.launch("Game Shelf backup.zip") } catch (e: Problem) { note = e.message } })
                 ListItem({ Text("Restore a backup") }, Modifier.combinedClickableSimple { pick.launch(arrayOf("*/*")) })
-                Hint("One zip with every game's save, save states and cheats. It works on the iPhone and Android versions of this app.")
+                Hint("One zip with the bank and every game's save, save states and cheats. It works on the iPhone and Android versions of this app.")
                 Heading("Sound")
                 Switched("Game sound", sound) { sound = it; p.edit().putBoolean("sound", it).apply() }
                 Heading("Screen and buttons")
                 Switched("Smooth pixels", smooth) { smooth = it; p.edit().putBoolean("smooth", it).apply() }
                 Switched("Vibrate on button press", haptics) { haptics = it; p.edit().putBoolean("haptics", it).apply() }
                 ListItem({ Text("Button strength when sideways") }, supportingContent = { Slider(strength, { strength = it }, valueRange = 0.2f..1f, onValueChangeFinished = { p.edit().putFloat("strength", strength).apply() }) })
+                Heading("Cheats")
+                Switched("Show cheats", cheats) { cheats = it; p.edit().putBoolean("showCheats", it).apply() }
+                Hint("Adds Cheats to each game and its menu. While this is off, no cheats run, even ones you've switched on before.")
                 Heading("Fast forward speed")
                 Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { for (s in listOf(2, 3, 4, 6)) FilterChip(speed == s, { speed = s; p.edit().putInt("speed", s).apply() }, { Text("$s×") }) }
                 Heading("About")
                 ListItem({ Text("Version") }, trailingContent = { Text(LocalContext.current.let { it.packageManager.getPackageInfo(it.packageName, 0).versionName ?: "" }) })
                 TextButton({ web.openUri("https://github.com/mgba-emu/mgba") }, Modifier.padding(horizontal = 4.dp)) { Text("mGBA 0.10.5 by Jeffrey Pfau (MPL 2.0)") }
                 TextButton({ web.openUri("https://github.com/melonDS-emu/melonDS") }, Modifier.padding(horizontal = 4.dp)) { Text("melonDS 1.1 by Arisotura and team (GPL 3)") }
+                TextButton({ web.openUri("https://github.com/kwsch/PKHeX") }, Modifier.padding(horizontal = 4.dp)) { Text("Pokémon save formats from PKHeX (GPL 3)") }
                 TextButton({ web.openUri("https://github.com/elvinea/Elvin-Emulator") }, Modifier.padding(horizontal = 4.dp)) { Text("This app's source code (GPL 3)") }
                 TextButton({ web.openUri("https://fonts.google.com/specimen/Chakra+Petch") }, Modifier.padding(horizontal = 4.dp)) { Text("Lettering: Chakra Petch by Cadson Demak (OFL)") }
                 TextButton({ web.openUri("https://github.com/libretro/libretro-database") }, Modifier.padding(horizontal = 4.dp)) { Text("Published codes: libretro database") }

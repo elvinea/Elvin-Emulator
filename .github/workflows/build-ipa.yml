@@ -39,7 +39,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/emu-shots
-          { ./Tests/engine/run.sh && ./Tests/ds/run.sh && ./Tests/link/run.sh; } 2>&1 | tee /tmp/emu-shots/engine.txt | tail -40
+          { ./Tests/engine/run.sh && ./Tests/ds/run.sh && ./Tests/link/run.sh && ./Tests/bank/self.sh; } 2>&1 | tee /tmp/emu-shots/engine.txt | tail -40
       - run: node Tests/cheats/match.js | tail -1
       - name: Test on a simulated iPhone
         run: |

@@ -164,4 +164,45 @@ void emu_wire_run(EmuWire* _Nonnull w, EmuNet* _Nonnull n);
 void emu_wire_close(EmuWire* _Nullable w);
 /// Finds a code anywhere in some text. 0 there's none, 1 an invite, 2 a reply.
 int emu_wire_read(const char* _Nonnull text, int* _Nonnull system, char* _Nonnull name, size_t max);
+
+// ---- the Pokémon bank ----
+// Works on a copy of a save, never on the file. Not thread-safe: use one from one thread at a time.
+typedef struct Bank Bank;
+enum { BANK_RB = 1, BANK_Y, BANK_GS, BANK_C, BANK_RS, BANK_E, BANK_FRLG, BANK_DP, BANK_PT, BANK_HGSS, BANK_BW, BANK_B2W2, BANK_GAMES };
+/// One Pokémon, exactly as its generation stores it. Safe to write to a file as it is.
+typedef struct BankMon { uint8_t gen, game, flags, spare; uint8_t raw[140]; } BankMon;
+typedef struct BankAbout { char trainer[48]; uint32_t tid; int game, gen, boxes, slots, party, current; } BankAbout;
+typedef struct BankShow {
+	char name[24], nick[48], trainer[48], item[32], nature[12], ability[24], moves[4][24];
+	char evolves[24], needs[24];    // what it would become in a trade, or the item it'd have to hold first
+	int gen, species, form, level, gender, tid; bool shiny, egg;   // gender: 0 male, 1 female, 2 neither
+} BankShow;
+/// NULL if this isn't a save it fully understands, which includes most changed games.
+Bank* _Nullable bank_open(const uint8_t* _Nonnull save, size_t n);
+void bank_close(Bank* _Nullable b);
+void bank_about(Bank* _Nonnull b, BankAbout* _Nonnull o);
+/// Box -1 is the party. False if the place is empty.
+bool bank_get(Bank* _Nonnull b, int box, int slot, BankMon* _Nonnull o);
+/// Returns the place it went, or -1. Slot -1 finds a space. Adds it to the Pokédex.
+int bank_put(Bank* _Nonnull b, int box, int slot, const BankMon* _Nonnull m);
+/// False if it's empty, or the last one in the party able to battle.
+bool bank_take(Bank* _Nonnull b, int box, int slot);
+/// The finished save, the same size as the one opened.
+size_t bank_save(Bank* _Nonnull b, uint8_t* _Nonnull out);
+void bank_show(const BankMon* _Nonnull m, BankShow* _Nonnull o);
+enum { BANK_OK, BANK_BAD, BANK_TOO_FAR, BANK_EGG, BANK_NO_SPECIES, BANK_NO_MOVES, BANK_NO_LETTER, BANK_NO_SHINY };
+/// Makes one that fits a game no more than one generation away. `notes` says what it loses or gains, a line each.
+int bank_convert(const BankMon* _Nonnull m, int game, int year, int month, int day, BankMon* _Nonnull out, char* _Nonnull notes, size_t max);
+bool bank_evolve(BankMon* _Nonnull m);
+enum { BANK_TICKET_NO, BANK_TICKET_CAN, BANK_TICKET_HAS, BANK_TICKET_FULL };
+/// 0 Eon Ticket, 1 MysticTicket, 2 AuroraTicket, 3 Old Sea Map
+int bank_ticket(Bank* _Nonnull b, int which, bool give);
+enum { BANK_CARD_BAD, BANK_CARD_OK, BANK_CARD_ITEM, BANK_CARD_EGG };
+/// A Wonder Card file or a single Pokémon's file.
+int bank_file(const uint8_t* _Nonnull d, size_t n, uint32_t seed, int year, int month, int day, BankMon* _Nonnull o, char* _Nonnull title, size_t max);
+/// The same facts as bank_show, a line each: name, nickname, trainer, item, nature, ability, four moves, what a trade makes it, what it needs
+/// to hold for that, generation, number, level, gender, trainer number, shiny, egg.
+void bank_text(const BankMon* _Nonnull m, char* _Nonnull o, size_t max);
+const char* _Nonnull bank_why(int result);
+const char* _Nonnull bank_game(int game);
 #endif

@@ -1,0 +1,164 @@
+package com.elvinea.emulator
+
+import android.content.Context
+import java.io.File
+import java.io.IOException
+import java.util.Calendar
+
+/** One Pokémon, exactly as its generation stores it, and what to say about it. */
+class Mon(val data: ByteArray) {
+    val name: String; val nick: String; val trainer: String; val item: String; val nature: String; val ability: String; val moves: List<String>; val evolves: String; val needs: String
+    val gen: Int; val species: Int; val level: Int; val gender: Int; val number: Int; val shiny: Boolean; val egg: Boolean
+    init {
+        val l = String(Native.bankText(data)).split('\n'); val n = l.drop(12).map { it.toIntOrNull() ?: 0 }
+        name = l[0]; nick = l[1]; trainer = l[2]; item = l[3]; nature = l[4]; ability = l[5]; moves = l.subList(6, 10).filter { it.isNotEmpty() }; evolves = l[10]; needs = l[11]
+        gen = n[0]; species = n[1]; level = n[2]; gender = n[3]; number = n[4]; shiny = n[5] == 1; egg = n[6] == 1
+    }
+    val title get() = if (egg) "Egg" else nick.ifEmpty { name }
+    companion object { const val SIZE = 144 }
+}
+
+/** A save, opened. Only changes the file when told to save. */
+class SaveBox(private val file: File) : AutoCloseable {
+    private val size = file.length().toInt()
+    private var h: Long = try { Native.bankOpen(file.readBytes()) } catch (e: IOException) { 0 }
+    init { if (h == 0L) throw Problem("That save can't be read.") }
+    /** Game, boxes, places in each, party, open box, then the trainer. */
+    val about: List<String> = String(Native.bankAbout(h)).split('\n')
+    fun get(box: Int, i: Int): ByteArray? = Native.bankGet(h, box, i)
+    fun put(box: Int, m: ByteArray, at: Int = -1) = Native.bankPut(h, box, at, m)
+    fun take(box: Int, i: Int) = Native.bankTake(h, box, i)
+    fun ticket(i: Int, give: Boolean) = Native.bankTicket(h, i, give)
+    /** Reads the result back before trusting it. */
+    fun save() {
+        val d = Native.bankSave(h, size)
+        val t = Native.bankOpen(d); if (t == 0L) throw Problem("Something didn't add up, so nothing was changed.")
+        Native.bankClose(t)
+        try { file.writeSafely(d) } catch (e: IOException) { throw Problem("That couldn't be written. Check the phone has free space.") }
+    }
+    override fun close() { if (h != 0L) Native.bankClose(h); h = 0 }
+}
+
+/**
+ * The bank: Pokémon kept outside any game, and moving them in and out of saves. Nothing here runs while a game's playing.
+ * A move is written to where it's going before it's taken from where it was, so a crash can leave two but never none.
+ */
+class PokeBank(private val c: Context, val practice: Boolean = false) {
+    class Place(val id: String, val title: String, val file: File?, val game: Game?, val kind: Int, val boxes: Int, val slots: Int, val party: Int, val trainer: String, val current: Int) {
+        val isBank get() = file == null
+        val gen get() = intArrayOf(0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5)[kind]
+        override fun equals(other: Any?) = other is Place && other.id == id
+        override fun hashCode() = id.hashCode()
+    }
+    class Plan(val mon: ByteArray, val notes: List<String>)
+    companion object {
+        const val PER_BOX = 30; const val BOXES = 40
+        const val CAN = 1; const val HAS = 2
+        val folder get() = File(Folders.root, "Bank")
+        val tickets = listOf("Eon Ticket", "MysticTicket", "AuroraTicket", "Old Sea Map")
+        val ticketFor = listOf("Southern Island: Latios or Latias", "Navel Rock: Ho-Oh and Lugia", "Birth Island: Deoxys", "Faraway Island: Mew")
+        private val MAGIC = "GSB1".toByteArray()
+        fun isBank(d: ByteArray) = d.size >= 4 && d.copyOf(4).contentEquals(MAGIC)
+        fun readable(g: Game) = runCatching { SaveBox(g.save).close() }.isSuccess
+        private fun today() = Calendar.getInstance().let { intArrayOf(it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH)) }
+    }
+    private val dir get() = if (practice) File(folder, "Practice") else folder
+    private val file get() = File(dir, "bank.dat")
+    var places: List<Place> = emptyList(); private set
+    /** Games whose saves can't be used, and why. */
+    var others: List<Pair<Game, String>> = emptyList(); private set
+    private var held = arrayOfNulls<ByteArray>(PER_BOX * BOXES)
+    val count get() = held.count { it != null }
+    init { load() }
+
+    fun load() {
+        dir.mkdirs()
+        held = arrayOfNulls(PER_BOX * BOXES)
+        val d = runCatching { file.readBytes() }.getOrNull()
+        if (d != null && isBank(d)) for (i in 0 until minOf((d.size - 4) / Mon.SIZE, held.size)) d.copyOfRange(4 + i * Mon.SIZE, 4 + (i + 1) * Mon.SIZE).let { if (it[0] in 1..5) held[i] = it }
+        val p = mutableListOf(Place("", "Bank", null, null, 0, BOXES, PER_BOX, 0, "", 0)); val no = mutableListOf<Pair<Game, String>>()
+        if (practice) for ((k, t) in listOf("y" to "Yellow", "c" to "Crystal", "e" to "Emerald", "pt" to "Platinum", "b2w2" to "Black 2")) {
+            val f = File(dir, "practice-$k.sav")
+            if (!f.exists()) c.assets.open("practice-$k.sav").use { i -> f.writeSafely(i.readBytes()) }
+            place(f, k, t, null)?.let { p += it }
+        } else for (g in Game.all()) {
+            if (!Vault.hasSave(g)) { no += g to "No save yet. Save inside the game first."; continue }
+            val x = place(g.save, g.file, g.title, g); if (x != null) p += x else no += g to "Not a Pokémon save the bank can read."
+        }
+        places = p; others = no
+    }
+    private fun place(f: File, id: String, title: String, g: Game?): Place? = try { SaveBox(f).use { s -> val a = s.about; Place(id, title, f, g, a[0].toInt(), a[1].toInt(), a[2].toInt(), a[3].toInt(), a[5], a[4].toInt()) } } catch (e: Problem) { null }
+    /** Box -1 is the party. */
+    fun mons(p: Place, box: Int): List<Mon?> = if (p.file == null) (0 until PER_BOX).map { held[box * PER_BOX + it]?.let(::Mon) }
+        else try { SaveBox(p.file).use { s -> (0 until if (box < 0) 6 else p.slots).map { s.get(box, it)?.let(::Mon) } } } catch (e: Problem) { emptyList() }
+
+    /** What it would become there, or why it can't go. */
+    fun plan(m: Mon, to: Place): Plan {
+        if (to.isBank) return Plan(m.data, emptyList())
+        val (y, mo, d) = today(); val r = Native.bankConvert(m.data, to.kind, y, mo, d)
+        val t = String(r, 1 + Mon.SIZE, r.size - 1 - Mon.SIZE)
+        if (r[0].toInt() != 0) throw Problem(t)
+        return Plan(r.copyOfRange(1, 1 + Mon.SIZE), t.split('\n').filter { it.isNotEmpty() })
+    }
+    /** Returns the box it ended up in: the first with room, starting from the one open in the game. */
+    fun move(m: Mon, from: Place, box: Int, slot: Int, to: Place): Int {
+        val p = plan(m, to)
+        if (from == to) return box
+        val source = from.file?.let(::SaveBox); val there = try { to.file?.let(::SaveBox) } catch (e: Problem) { source?.close(); throw e }
+        try {
+            if (source != null) {
+                if (source.get(box, slot)?.contentEquals(m.data) != true) throw Problem("That save has changed since. Go back and open the bank again.")
+                if (!source.take(box, slot)) throw Problem(if (box < 0) "That's the last one in the party that can battle, so it has to stay." else "That one couldn't be taken out.")
+            } else if (held[box * PER_BOX + slot]?.contentEquals(m.data) != true) throw Problem("The bank has changed since. Go back and open it again.")
+            val landed: Int
+            if (there != null) {
+                landed = (0 until to.boxes).map { (to.current + it) % to.boxes }.firstOrNull { there.put(it, p.mon) >= 0 } ?: throw Problem("There's no room in ${to.title}.")
+                to.game?.let(Vault::keep); there.save(); to.game?.let(Vault::forget)
+            } else landed = hold(p.mon)
+            if (source != null) { from.game?.let(Vault::keep); source.save(); from.game?.let(Vault::forget) } else drop(box, slot)
+            return landed
+        } finally { source?.close(); there?.close(); load() }
+    }
+    fun evolve(m: Mon, p: Place, box: Int, slot: Int) {
+        val e = Native.bankEvolve(m.data) ?: throw Problem("It doesn't evolve by trading.")
+        if (p.file != null) SaveBox(p.file).use { s ->
+            if (box < 0 || s.get(box, slot)?.contentEquals(m.data) != true || !s.take(box, slot) || s.put(box, e, if (p.gen <= 2) -1 else slot) < 0) throw Problem("Put it in a box first, then try again.")
+            p.game?.let(Vault::keep); s.save(); p.game?.let(Vault::forget)
+        } else { held[box * PER_BOX + slot] = e; keep() }
+        load()
+    }
+    fun release(box: Int, slot: Int) { drop(box, slot); load() }
+    /** A Wonder Card, or one Pokémon's file. Goes into the bank. */
+    fun add(d: ByteArray): Mon {
+        val (y, mo, day) = today(); val r = Native.bankFile(d, (System.nanoTime() and 0x7FFFFFFF).toInt(), y, mo, day)
+        when (r[0].toInt()) {
+            1 -> { val m = r.copyOfRange(1, 1 + Mon.SIZE); hold(m); load(); return Mon(m) }
+            2 -> throw Problem("That card gives an item or something else, not a Pokémon. The bank can only use Pokémon cards.")
+            3 -> throw Problem("That card gives an egg. The bank can't use egg cards from Black and White yet.")
+            else -> throw Problem("That isn't a Wonder Card or Pokémon file the bank knows. It reads .pcd, .pgt, .pgf and .pk1 to .pk5 files.")
+        }
+    }
+    fun ticket(i: Int, p: Place) = p.file?.let { f -> try { SaveBox(f).use { it.ticket(i, false) } } catch (e: Problem) { 0 } } ?: 0
+    fun give(i: Int, p: Place) {
+        SaveBox(p.file ?: return).use { s ->
+            if (s.ticket(i, true) != HAS) throw Problem("There's no room for it in the Key Items pocket.")
+            p.game?.let(Vault::keep); s.save(); p.game?.let(Vault::forget)
+        }
+        load()
+    }
+    /** Practice only: put everything back how it was. */
+    fun startAgain() { if (practice) { dir.deleteRecursively(); load() } }
+
+    private fun hold(m: ByteArray): Int {
+        val i = held.indexOfFirst { it == null }; if (i < 0) throw Problem("The bank is full.")
+        held[i] = m
+        try { keep() } catch (e: Problem) { held[i] = null; throw e }
+        return i / PER_BOX
+    }
+    private fun drop(box: Int, slot: Int) { held[box * PER_BOX + slot] = null; keep() }
+    private fun keep() {
+        val n = held.indexOfLast { it != null } + 1; val d = MAGIC.copyOf(4 + n * Mon.SIZE)
+        for (i in 0 until n) held[i]?.copyInto(d, 4 + i * Mon.SIZE)
+        try { if (file.exists()) file.copyTo(File(dir, "bank.old"), true); file.writeSafely(d) } catch (e: IOException) { throw Problem("That couldn't be written. Check the phone has free space.") }
+    }
+}

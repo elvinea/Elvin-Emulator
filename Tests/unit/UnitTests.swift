@@ -162,6 +162,33 @@ final class UnitTests: XCTestCase {
         XCTAssertNotEqual(try Data(contentsOf: b.saveURL)[0], 0xFF); XCTAssertFalse(Vault.hasSave(a)); XCTAssertTrue(StateSlot.auto(a).exists && StateSlot.auto(b).exists)
         for g in [a, b] { try? FileManager.default.removeItem(at: g.url) }
     }
+    /// The bank: every way in and out, on real files.
+    @MainActor func testBank() throws {
+        try? FileManager.default.removeItem(at: PokeBank.folder)
+        func seed(_ k: String, _ name: String) throws -> Game { let g = Game(file: name); try FileManager.default.createDirectory(at: Folders.saves, withIntermediateDirectories: true); try Data("x".utf8).write(to: g.url); try? FileManager.default.removeItem(at: g.saveURL); try FileManager.default.copyItem(at: Bundle.main.url(forResource: "practice-" + k, withExtension: "sav")!, to: g.saveURL); return g }
+        let e = try seed("e", "Bank E.gba"), c = try seed("c", "Bank C.gbc"), y = try seed("y", "Bank Y.gb"), junk = Game(file: "Bank Junk.gba"); try Data("x".utf8).write(to: junk.url); try Data(repeating: 7, count: 131072).write(to: junk.saveURL)
+        defer { for g in [e, c, y, junk] { try? FileManager.default.removeItem(at: g.url); try? FileManager.default.removeItem(at: g.saveURL); try? FileManager.default.removeItem(at: Vault.folder.appendingPathComponent(g.base)) }; try? FileManager.default.removeItem(at: PokeBank.folder) }
+        let b = PokeBank(); func at(_ g: Game?) -> PokeBank.Place { b.places.first { $0.game == g }! }
+        XCTAssertTrue(b.others.contains { $0.game == junk }); XCTAssertEqual(at(e).trainer, "Sam"); XCTAssertEqual(at(c).gen, 2)
+        func find(_ n: String, _ g: Game?) -> (Mon, Int, Int)? { let p = at(g); for x in (p.isBank ? 0 : -1)..<min(p.boxes, 4) { for (i, m) in b.mons(p, box: x).enumerated() { if let m, m.name == n { return (m, x, i) } } }; return nil }
+        // Crystal to the bank, evolve there, on to Emerald
+        try StateSlot.auto(c).write(Data("old".utf8), nil)
+        var (m, x, i) = find("Kadabra", c)!; try b.move(m, from: at(c), box: x, slot: i, to: at(nil)); XCTAssertNil(find("Kadabra", c)); XCTAssertFalse(StateSlot.auto(c).exists); XCTAssertFalse(Vault.kept(c).isEmpty)
+        (m, x, i) = find("Kadabra", nil)!; XCTAssertEqual(m.evolves, "Alakazam"); try b.evolve(m, in: at(nil), box: x, slot: i)
+        (m, x, i) = find("Alakazam", nil)!; XCTAssertThrowsError(try b.plan(m, to: Self.fake(at(e), 11))); XCTAssertFalse(try b.plan(m, to: at(e)).notes.isEmpty); try b.move(m, from: at(nil), box: x, slot: i, to: at(e)); XCTAssertEqual(b.count, 0)
+        (m, x, i) = find("Alakazam", e)!; XCTAssertEqual(m.gen, 3); XCTAssertEqual(m.level, 29); XCTAssertEqual(m.trainer, "Sam"); XCTAssertFalse(m.nature.isEmpty)
+        // and all the way back down to Yellow
+        try b.move(m, from: at(e), box: x, slot: i, to: at(c)); (m, x, i) = find("Alakazam", c)!; try b.move(m, from: at(c), box: x, slot: i, to: at(y)); XCTAssertEqual(find("Alakazam", y)!.0.level, 29)
+        (m, x, i) = find("Togepi", c)!; XCTAssertThrowsError(try b.plan(m, to: at(y)))
+        // The bank survives being reopened, and refuses rubbish
+        (m, x, i) = find("Latios", e)!; try b.move(m, from: at(e), box: x, slot: i, to: at(nil)); XCTAssertEqual(PokeBank().count, 1); XCTAssertThrowsError(try b.add(file: Data("no".utf8))); XCTAssertThrowsError(try b.add(file: Data()))
+        XCTAssertEqual(b.ticket(3, at(e)), 1); try b.give(3, at(e)); XCTAssertEqual(b.ticket(3, at(e)), 2); XCTAssertEqual(b.ticket(3, at(c)), 0)
+        // Never the last one that can battle
+        let (p1, _, _) = find("Pikachu", y)!; try b.move(p1, from: at(y), box: -1, slot: 0, to: at(nil)); let (p2, _, _) = find("Squirtle", y)!; XCTAssertThrowsError(try b.move(p2, from: at(y), box: -1, slot: 0, to: at(nil))); XCTAssertNotNil(find("Squirtle", y))
+        let zip = try Data(contentsOf: Vault.exportAll(nil)); try b.release(box: 0, slot: 0); XCTAssertEqual(b.count, 1); _ = try Vault.restoreAll(zip); b.load(); XCTAssertEqual(b.count, 2)
+        let t = PokeBank(practice: true); XCTAssertEqual(t.places.count, 6)
+    }
+    private static func fake(_ p: PokeBank.Place, _ kind: Int) -> PokeBank.Place { .init(id: "x", title: "x", url: p.url, game: nil, kind: kind, boxes: 1, slots: 30, party: 0, trainer: "", current: 0) }
     /// An invite, end to end, on one machine.
     @MainActor func testInvites() async throws {
         let (a, ra) = try putLink("Far A.gba"), (b, rb) = try putLink("Far B.gba")
