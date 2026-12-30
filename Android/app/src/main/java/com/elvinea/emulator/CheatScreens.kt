@@ -161,7 +161,7 @@ private fun OwnCode(list: CheatList, back: () -> Unit) {
 }
 
 private const val WEB_LIMIT = 8 shl 20
-private fun InputStream.upTo(limit: Int): ByteArray {
+fun InputStream.upTo(limit: Int): ByteArray {
     val o = ByteArrayOutputStream(); val b = ByteArray(1 shl 16)
     while (true) { val n = read(b); if (n < 0) return o.toByteArray(); o.write(b, 0, n); if (o.size() > limit) throw Problem("That's too big to be a list of codes.") }
 }

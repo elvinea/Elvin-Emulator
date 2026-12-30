@@ -31,6 +31,8 @@ struct Mon: Identifiable, Equatable {
         let id: String, title: String, url: URL?, game: Game?
         let kind: Int, boxes: Int, slots: Int, party: Int, trainer: String, current: Int
         var isBank: Bool { url == nil }
+        /// A save file of its own, with no game in the app.
+        var loose: Bool { id.hasPrefix("save:") }
         var gen: Int { [0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5][kind] }
         static func == (a: Place, b: Place) -> Bool { a.id == b.id }
         func hash(into h: inout Hasher) { h.combine(id) }
@@ -50,6 +52,7 @@ struct Mon: Identifiable, Equatable {
     var dexCount: Int { Set(yours.keys).union(caught.keys).count }
     private var dir: URL { practice ? Self.folder.appendingPathComponent("Practice", isDirectory: true) : Self.folder }
     private var file: URL { dir.appendingPathComponent("bank.dat") }
+    private var saves: URL { dir.appendingPathComponent("Saves", isDirectory: true) }
     private let fm = FileManager.default
 
     init(practice: Bool = false) { self.practice = practice; load() }
@@ -70,6 +73,9 @@ struct Mon: Identifiable, Equatable {
                 guard Vault.hasSave(g) else { no.append((g, "No save yet. Save inside the game first.")); continue }
                 if let x = place(g.saveURL, id: g.file, title: g.title, game: g) { p.append(x) } else { no.append((g, "Not a Pokémon save the bank can read.")) }
             }
+        }
+        for n in ((try? fm.contentsOfDirectory(atPath: saves.path)) ?? []).sorted() where n.hasSuffix(".sav") {
+            if let x = place(saves.appendingPathComponent(n), id: "save:" + n, title: String(n.dropLast(4)), game: nil) { p.append(x) }
         }
         look(p); places = p; others = no
     }
@@ -157,8 +163,21 @@ struct Mon: Identifiable, Equatable {
         default: throw Failure(errorDescription: "That isn't a Wonder Card or Pokémon file the bank knows. It reads .pcd, .pgt, .pgf and .pk1 to .pk5 files.")
         }
     }
-    static let tickets = ["Eon Ticket", "MysticTicket", "AuroraTicket", "Old Sea Map"]
-    static let ticketFor = ["Southern Island: Latios or Latias", "Navel Rock: Ho-Oh and Lugia", "Birth Island: Deoxys", "Faraway Island: Mew"]
+    /// A whole save file, such as one full of event Pokémon. Nil if it isn't one. The bank keeps its own copy.
+    func keep(save d: Data, name: String) throws -> Place? {
+        guard d.count >= 0x8000, d.count <= 1 << 20 else { return nil }
+        try? fm.createDirectory(at: saves, withIntermediateDirectories: true)
+        let clean = String((name as NSString).deletingPathExtension.map { "/\\:".contains($0) ? "-" : $0 }.prefix(60)), base = clean.isEmpty || clean.hasPrefix(".") ? "Save" : clean
+        var n = 1, u = saves.appendingPathComponent(base + ".sav")
+        while fm.fileExists(atPath: u.path) { n += 1; u = saves.appendingPathComponent("\(base) \(n).sav") }
+        do { try d.write(to: u, options: .atomic) } catch { throw Vault.Problem.disk }
+        guard (try? SaveBox(u)) != nil else { try? fm.removeItem(at: u); return nil }
+        load()
+        return places.first { $0.id == "save:" + u.lastPathComponent }
+    }
+    func remove(_ p: Place) { if p.loose, let u = p.url { try? fm.removeItem(at: u); load() } }
+    static let tickets = ["Eon Ticket", "MysticTicket", "AuroraTicket", "Old Sea Map", "GS Ball"]
+    static let ticketFor = ["Southern Island: Latios or Latias", "Navel Rock: Ho-Oh and Lugia", "Birth Island: Deoxys", "Faraway Island: Mew", "Ilex Forest: Celebi"]
     func ticket(_ i: Int, _ p: Place) -> Int { p.url.flatMap { try? SaveBox($0) }?.ticket(i, give: false) ?? Int(BANK_TICKET_NO) }
     func give(_ i: Int, _ p: Place) throws {
         guard let u = p.url else { return }

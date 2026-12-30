@@ -57,6 +57,8 @@ class SaveBox(private val file: File) : AutoCloseable {
 class PokeBank(private val c: Context, val practice: Boolean = false) {
     class Place(val id: String, val title: String, val file: File?, val game: Game?, val kind: Int, val boxes: Int, val slots: Int, val party: Int, val trainer: String, val current: Int) {
         val isBank get() = file == null
+        /** A save file of its own, with no game in the app. */
+        val loose get() = id.startsWith("save:")
         val gen get() = intArrayOf(0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5)[kind]
         override fun equals(other: Any?) = other is Place && other.id == id
         override fun hashCode() = id.hashCode()
@@ -66,8 +68,8 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
         const val PER_BOX = 30; const val BOXES = 40
         const val CAN = 1; const val HAS = 2
         val folder get() = File(Folders.root, "Bank")
-        val tickets = listOf("Eon Ticket", "MysticTicket", "AuroraTicket", "Old Sea Map")
-        val ticketFor = listOf("Southern Island: Latios or Latias", "Navel Rock: Ho-Oh and Lugia", "Birth Island: Deoxys", "Faraway Island: Mew")
+        val tickets = listOf("Eon Ticket", "MysticTicket", "AuroraTicket", "Old Sea Map", "GS Ball")
+        val ticketFor = listOf("Southern Island: Latios or Latias", "Navel Rock: Ho-Oh and Lugia", "Birth Island: Deoxys", "Faraway Island: Mew", "Ilex Forest: Celebi")
         private val MAGIC = "GSB1".toByteArray()
         fun isBank(d: ByteArray) = d.size >= 4 && d.copyOf(4).contentEquals(MAGIC)
         fun readable(g: Game) = runCatching { SaveBox(g.save).close() }.isSuccess
@@ -75,6 +77,7 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
     }
     private val dir get() = if (practice) File(folder, "Practice") else folder
     private val file get() = File(dir, "bank.dat")
+    private val saves get() = File(dir, "Saves")
     var places: List<Place> = emptyList(); private set
     /** Games whose saves can't be used, and why. */
     var others: List<Pair<Game, String>> = emptyList(); private set
@@ -101,6 +104,7 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
             if (!Vault.hasSave(g)) { no += g to "No save yet. Save inside the game first."; continue }
             val x = place(g.save, g.file, g.title, g); if (x != null) p += x else no += g to "Not a Pokémon save the bank can read."
         }
+        for (f in saves.listFiles().orEmpty().filter { it.name.endsWith(".sav") }.sortedBy { it.name }) place(f, "save:" + f.name, f.name.dropLast(4), null)?.let { p += it }
         look(p); places = p; others = no
     }
     private fun look(all: List<Place>) {
@@ -165,6 +169,19 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
             else -> throw Problem("That isn't a Wonder Card or Pokémon file the bank knows. It reads .pcd, .pgt, .pgf and .pk1 to .pk5 files.")
         }
     }
+    /** A whole save file, such as one full of event Pokémon. Null if it isn't one. The bank keeps its own copy. */
+    fun keepSave(d: ByteArray, name: String): Place? {
+        if (d.size < 0x8000 || d.size > 1 shl 20) return null
+        val h = Native.bankOpen(d); if (h == 0L) return null; Native.bankClose(h)
+        saves.mkdirs()
+        val base = name.substringBeforeLast('.').replace(Regex("[/\\\\:]"), "-").take(60).let { if (it.isEmpty() || it.startsWith(".")) "Save" else it }
+        var f = File(saves, "$base.sav"); var n = 1
+        while (f.exists()) f = File(saves, "$base ${++n}.sav")
+        try { f.writeSafely(d) } catch (e: IOException) { throw Problem("That couldn't be written. Check the phone has free space.") }
+        load()
+        return places.firstOrNull { it.id == "save:" + f.name }
+    }
+    fun remove(p: Place) { if (p.loose) { p.file?.delete(); load() } }
     fun ticket(i: Int, p: Place) = p.file?.let { f -> try { SaveBox(f).use { it.ticket(i, false) } } catch (e: Problem) { 0 } } ?: 0
     fun give(i: Int, p: Place) {
         SaveBox(p.file ?: return).use { s ->

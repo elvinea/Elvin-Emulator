@@ -15,6 +15,7 @@ struct BankView: View {
     @State private var events = false
     @State private var dex = false
     @State private var practising = false
+    @State private var removing = false
     @State private var why = false
     @State private var note: String?
     private struct Spot: Identifiable { let mon: Mon, slot: Int; var id: UUID { mon.id } }
@@ -38,6 +39,9 @@ struct BankView: View {
         .sheet(isPresented: $events, onDismiss: look) { EventsView(bank: bank) }
         .fullScreenCover(isPresented: $practising) { BankView(practice: true).environmentObject(library) }
         .alert("Bank", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK") {} } message: { Text(note ?? "") }
+        .confirmationDialog("Remove \(at?.title ?? "")?", isPresented: $removing, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { if let p = at { bank.remove(p); go(bank.places[0]) } }
+        } message: { Text("Any Pokémon still in it go too. The file you added it from isn't touched.") }
         .alert("Games the bank can't use", isPresented: $why) { Button("OK") {} } message: { Text(bank.others.prefix(8).map { "\($0.game.title): \($0.why)" }.joined(separator: "\n\n")) }
     }
 
@@ -50,6 +54,7 @@ struct BankView: View {
             Menu {
                 if bank.practice { Button { bank.startAgain(); if let f = bank.places.first { go(f) } } label: { Label("Put the practice saves back", systemImage: "arrow.counterclockwise") } }
                 else {
+                    if let at, at.loose { Button(role: .destructive) { removing = true } label: { Label("Remove \(at.title)", systemImage: "trash") } }
                     Button { practising = true } label: { Label("Practise with pretend saves", systemImage: "graduationcap") }
                     if !bank.others.isEmpty { Button { why = true } label: { Label("Where are my other games?", systemImage: "questionmark.circle") } }
                 }
@@ -223,26 +228,26 @@ struct EventsView: View {
     @State private var picking = false
     @State private var cheats: Launch?
     @State private var note: String?
-    private var hoenn: [PokeBank.Place] { bank.places.filter { $0.gen == 3 } }
+    private var hoenn: [PokeBank.Place] { bank.places.filter { $0.gen == 3 || $0.kind == Int(BANK_C) } }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Button { picking = true } label: { Label("Add a card or Pokémon file", systemImage: "doc.badge.plus") }
-                } header: { Text("Wonder Cards") } footer: { Text("The files real giveaways used, for the DS games: .pcd, .pgt and .pgf. Single Pokémon saved by other tools work too: .pk1 to .pk5. Whatever's inside goes into the bank. Cards that give items don't work here yet.") }
-                if hoenn.isEmpty { Section { Text("Add a Ruby, Sapphire, Emerald, FireRed or LeafGreen save first.").foregroundStyle(.secondary) } header: { Text("Event tickets") } }
+                    Button { picking = true } label: { Label("Add a card, Pokémon or save file", systemImage: "doc.badge.plus") }
+                } header: { Text("Wonder Cards") } footer: { Text("The files real giveaways used, for the DS games: .pcd, .pgt and .pgf. Single Pokémon saved by other tools work too: .pk1 to .pk5. Whatever's inside goes into the bank. A whole save (.sav) full of event Pokémon gets its own place in the bank, so you can move out the ones you want. Cards that give items don't work here yet.") }
+                if hoenn.isEmpty { Section { Text("Add a Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen save first.").foregroundStyle(.secondary) } header: { Text("Event tickets") } }
                 ForEach(hoenn) { p in
                     Section {
-                        ForEach(0..<4, id: \.self) { i in
+                        ForEach(0..<PokeBank.tickets.count, id: \.self) { i in
                             let has = bank.ticket(i, p)
                             if has != Int(BANK_TICKET_NO) {
-                                Button { do { try bank.give(i, p); note = "\(PokeBank.tickets[i]) is in the Key Items pocket. Take it to the ferry." } catch { note = error.localizedDescription } } label: {
+                                Button { do { try bank.give(i, p); note = i == 4 ? "The GS Ball is waiting. Walk into Goldenrod City's Pokémon Center and you'll be given it." : "\(PokeBank.tickets[i]) is in the Key Items pocket. Take it to the ferry." } catch { note = error.localizedDescription } } label: {
                                     HStack { VStack(alignment: .leading, spacing: 2) { Text(PokeBank.tickets[i]); Text(PokeBank.ticketFor[i]).font(.subheadline).foregroundStyle(.secondary) }; Spacer(); if has == Int(BANK_TICKET_HAS) { Image(systemName: "checkmark").accessibilityLabel("You have it") } }
                                 }
                                 .disabled(has != Int(BANK_TICKET_CAN)).accessibilityIdentifier("ticket-\(i)-\(p.id)")
                             }
                         }
-                    } header: { Text("Tickets for \(p.title)") } footer: { Text("You catch these yourself. The ferry only runs once you've beaten the game.") }
+                    } header: { Text("Tickets for \(p.title)") } footer: { Text(p.gen == 2 ? "You catch it yourself. Give the ball to Kurt in Azalea Town, come back a day later, then take it to the shrine in Ilex Forest." : "You catch these yourself. The ferry only runs once you've beaten the game.") }
                 }
                 Section {
                     Toggle("Allow cheat codes", isOn: $codes)
@@ -257,7 +262,7 @@ struct EventsView: View {
                 for u in us {
                     let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
                     guard let d = try? Data(contentsOf: u) else { said.append("\(u.lastPathComponent) couldn't be read."); continue }
-                    do { let (m, _) = try bank.add(file: d); said.append("\(m.title), level \(m.level), is in the bank.") } catch { said.append("\(u.lastPathComponent): \(error.localizedDescription)") }
+                    do { if let p = try bank.keep(save: d, name: u.lastPathComponent) { said.append("\(p.title) is now in the row at the top of the bank."); continue }; let (m, _) = try bank.add(file: d); said.append("\(m.title), level \(m.level), is in the bank.") } catch { said.append("\(u.lastPathComponent): \(error.localizedDescription)") }
                 }
                 note = said.joined(separator: "\n\n")
             }

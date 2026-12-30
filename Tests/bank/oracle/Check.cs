@@ -40,7 +40,7 @@ static class Check {
   static string Dump(SaveFile s) {
     var o = new StringBuilder(); for (int i = 0; i < s.PartyCount; i++) o.AppendLine(Line(s.GetPartySlotAtIndex(i), -1, i));
     for (int b = 0; b < s.BoxCount; b++) for (int i = 0; i < s.BoxSlotCount; i++) { var p = s.GetBoxSlotAtIndex(b, i); if (p.Species != 0) o.AppendLine(Line(p, b, i)); }
-    o.Append("dex "); for (ushort n = 1; n < 650; n++) o.Append(n > s.MaxSpeciesID ? '0' : s.GetCaught(n) ? '2' : s.GetSeen(n) ? '1' : '0'); o.AppendLine();
+    o.Append("dex "); for (ushort n = 1; n < 650; n++) o.Append(n > s.MaxSpeciesID ? '0' : s.GetCaught(n) ? '2' : s.GetSeen(n) ? '1' : '0'); o.AppendLine(); if (s is SAV2 { Version: GameVersion.C } c2) o.AppendLine("gs ball " + (c2.IsEnabledGSBallMobileEvent ? 1 : 0));
     return o.ToString().Replace("\r", "");
   }
   static SaveFile Load(string f) { var d = File.ReadAllBytes(f); return SaveUtil.GetSaveFile(d); }

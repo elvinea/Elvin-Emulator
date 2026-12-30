@@ -35,7 +35,7 @@ Tap the box on the shelf. Pick a game, tap a Pokémon, and move it to the bank o
 - Pokémon move within a generation, or one generation up or down at a time. The app says what they'd lose or gain first.
 - Gen 1 to 2, 3 to 4 and 4 to 5 follow the real games' rules, except that Pokémon keep HM moves. Gen 2 to 3, and coming back down from Gen 3, 4 or 5, never existed, so those rules are the app's own.
 - **Evolve** does trade evolutions, including ones that need an item.
-- **Events** takes Wonder Cards (.pcd, .pgt, .pgf) and single Pokémon files (.pk1 to .pk5), and gives the Gen 3 ferry tickets.
+- **Events** takes Wonder Cards (.pcd, .pgt, .pgf) and single Pokémon files (.pk1 to .pk5), and gives the Gen 3 ferry tickets and Crystal's GS Ball. It can also open a whole save file full of event Pokémon as its own place in the bank.
 - **Pokédex** shows all 649 up to Gen 5: which you have, where they are, which are missing and how each one evolves.
 - Every save is copied before it changes. Changed games that store Pokémon differently are refused.
 - **Practise with pretend saves** is a safe place to try it.

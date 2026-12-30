@@ -207,7 +207,7 @@ enum { BANK_OK, BANK_BAD, BANK_TOO_FAR, BANK_EGG, BANK_NO_SPECIES, BANK_NO_MOVES
 int bank_convert(const BankMon* _Nonnull m, int game, int year, int month, int day, BankMon* _Nonnull out, char* _Nonnull notes, size_t max);
 bool bank_evolve(BankMon* _Nonnull m);
 enum { BANK_TICKET_NO, BANK_TICKET_CAN, BANK_TICKET_HAS, BANK_TICKET_FULL };
-/// 0 Eon Ticket, 1 MysticTicket, 2 AuroraTicket, 3 Old Sea Map
+/// 0 Eon Ticket, 1 MysticTicket, 2 AuroraTicket, 3 Old Sea Map, 4 the GS Ball in Crystal
 int bank_ticket(Bank* _Nonnull b, int which, bool give);
 enum { BANK_CARD_BAD, BANK_CARD_OK, BANK_CARD_ITEM, BANK_CARD_EGG };
 /// A Wonder Card file or a single Pokémon's file.

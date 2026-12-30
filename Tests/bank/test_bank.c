@@ -13,7 +13,7 @@ static void line(FILE* o, const BankMon* m, int b, int i) {
 	if (s.gen >= 3) fprintf(o, " | %s %s", s.nature, s.ability);
 	fprintf(o, "\n");
 }
-static void dump(Bank* b, const char* p) { BankAbout a; bank_about(b, &a); BankMon m; FILE* o = fopen(p, "w"); for (int x = -1; x < a.boxes; ++x) for (int i = 0; i < 30; ++i) if (bank_get(b, x, i, &m)) line(o, &m, x, i); uint8_t s[650]; bank_dex(b, s); fputs("dex ", o); for (int i = 1; i < 650; ++i) fputc('0' + s[i], o); fputc('\n', o); fclose(o); }
+static void dump(Bank* b, const char* p) { BankAbout a; bank_about(b, &a); BankMon m; FILE* o = fopen(p, "w"); for (int x = -1; x < a.boxes; ++x) for (int i = 0; i < 30; ++i) if (bank_get(b, x, i, &m)) line(o, &m, x, i); uint8_t s[650]; bank_dex(b, s); fputs("dex ", o); for (int i = 1; i < 650; ++i) fputc('0' + s[i], o); fputc('\n', o); if (a.game == BANK_C) fprintf(o, "gs ball %d\n", bank_ticket(b, 4, false) == BANK_TICKET_HAS); fclose(o); }
 static const char* const G[] = { "rb", "y", "gs", "c", "rs", "e", "frlg", "dp", "pt", "hgss", "bw", "b2w2" };
 int main(int c, char** v) {
 	int bad = 0; char p[300], q[300]; size_t n;
@@ -51,7 +51,7 @@ int main(int c, char** v) {
 		fclose(f); printf("     went %d, too far %d, not in that game %d, no moves left %d, no letter %d, no shiny %d\n", tally[0], tally[2], tally[4], tally[5], tally[6], tally[7]);
 		for (int g = 0; g < 12; ++g) {
 			BankMon m; if (!bank_take(b[g], -1, 1) || !bank_take(b[g], -1, 0)) { puts("FAIL couldn't take from the party"); bad = 1; } if (bank_take(b[g], -1, 0) || !bank_get(b[g], -1, 0, &m) || bank_get(b[g], -1, 1, &m)) { puts("FAIL emptied the party"); bad = 1; }
-			for (int t = 0; t < 4; ++t) { int k = bank_ticket(b[g], t, false), want = g == 4 ? t == 0 : g == 5 ? 1 : g == 6 ? t == 1 || t == 2 : 0; if ((k == BANK_TICKET_CAN) != want) { printf("FAIL ticket %d in %s: %d\n", t, G[g], k); bad = 1; } if (want && (bank_ticket(b[g], t, true) != BANK_TICKET_HAS || bank_ticket(b[g], t, false) != BANK_TICKET_HAS)) { puts("FAIL ticket"); bad = 1; } }
+			for (int t = 0; t < 5; ++t) { int k = bank_ticket(b[g], t, false), want = t == 4 ? g == 3 : g == 4 ? t == 0 : g == 5 ? 1 : g == 6 ? t == 1 || t == 2 : 0; if ((k == BANK_TICKET_CAN) != want) { printf("FAIL ticket %d in %s: %d\n", t, G[g], k); bad = 1; } if (want && (bank_ticket(b[g], t, true) != BANK_TICKET_HAS || bank_ticket(b[g], t, false) != BANK_TICKET_HAS)) { puts("FAIL ticket"); bad = 1; } }
 			uint8_t* s = malloc(z[g]); bank_save(b[g], s); snprintf(p, 300, "%s/%s.moved", d, G[g]); store(p, s, z[g]);
 			Bank* e = bank_open(s, z[g]); if (!e) { printf("FAIL can't reopen %s\n", G[g]); bad = 1; } else { snprintf(p, 300, "%s/%s.moved.mine", d, G[g]); dump(e, p); bank_close(e); } bank_close(b[g]); free(s);
 		}

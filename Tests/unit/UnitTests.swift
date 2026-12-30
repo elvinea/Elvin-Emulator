@@ -187,6 +187,10 @@ final class UnitTests: XCTestCase {
         let (p1, _, _) = find("Pikachu", y)!; try b.move(p1, from: at(y), box: -1, slot: 0, to: at(nil)); let (p2, _, _) = find("Squirtle", y)!; XCTAssertThrowsError(try b.move(p2, from: at(y), box: -1, slot: 0, to: at(nil))); XCTAssertNotNil(find("Squirtle", y))
         let zip = try Data(contentsOf: Vault.exportAll(nil)); try b.release(box: 0, slot: 0); XCTAssertEqual(b.count, 1); _ = try Vault.restoreAll(zip); b.load(); XCTAssertEqual(b.count, 2)
         let t = PokeBank(practice: true); XCTAssertEqual(t.places.count, 6)
+        // A loose save gets its own place, and Crystal can have the GS Ball
+        let raw = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "practice-c", withExtension: "sav"))), loose = try XCTUnwrap(b.keep(save: raw, name: "Events.sav")); XCTAssertEqual(loose.title, "Events"); XCTAssertTrue(loose.loose)
+        XCTAssertNil(try b.keep(save: Data(count: 32768), name: "x.sav")); XCTAssertEqual(b.ticket(4, loose), 1); try b.give(4, loose); XCTAssertEqual(b.ticket(4, loose), 2); XCTAssertEqual(b.ticket(4, at(e)), 0)
+        let all = try Data(contentsOf: Vault.exportAll(nil)); b.remove(loose); XCTAssertFalse(b.places.contains(loose)); _ = try Vault.restoreAll(all); b.load(); XCTAssertTrue(b.places.contains(loose)); XCTAssertEqual(b.ticket(4, loose), 2)
         // The Pokédex: Garchomp's in Platinum, and Haunter becomes Gengar by trade
         XCTAssertEqual(DexPage.all.count, 649); XCTAssertEqual(DexPage.at(94).from, 93); XCTAssertEqual(DexPage.at(94).how, "Trade"); XCTAssertEqual(DexPage.at(445).types, ["Dragon", "Ground"]); XCTAssertEqual(DexPage.at(133).to.count, 7)
         XCTAssertEqual(t.yours[445]?.map(\.place.id), ["pt"]); XCTAssertTrue(t.has(445)); XCTAssertFalse(t.has(150)); XCTAssertGreaterThan(t.dexCount, 20)

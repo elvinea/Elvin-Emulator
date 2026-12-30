@@ -63,6 +63,7 @@ fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Un
     var events by remember { mutableStateOf(false) }
     var dex by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     val at = remember(id, tick) { bank.places.firstOrNull { it.id == id } ?: bank.places[0] }
     val mons = remember(id, box, tick) { bank.mons(at, box) }
@@ -82,6 +83,7 @@ fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Un
                 DropdownMenu(more, { more = false }) {
                     if (practice) DropdownMenuItem({ Text("Put the practice saves back") }, { more = false; bank.startAgain(); id = ""; box = 0; tick++ })
                     else {
+                        if (at.loose) DropdownMenuItem({ Text("Remove ${at.title}") }, { more = false; removing = true })
                         DropdownMenuItem({ Text("Practise with pretend saves") }, { more = false; go(Page.Bank(null, true)) })
                         if (bank.others.isNotEmpty()) DropdownMenuItem({ Text("Where are my other games?") }, { more = false; note = bank.others.take(8).joinToString("\n\n") { (g, w) -> "${g.title}: $w" } })
                     }
@@ -118,6 +120,7 @@ fun BankPage(start: Game?, practice: Boolean, back: () -> Unit, go: (Page) -> Un
             }
         }
     }
+    if (removing) AlertDialog({ removing = false }, { TextButton({ removing = false; bank.remove(at); id = ""; box = 0; tick++ }) { Text("Remove") } }, dismissButton = { TextButton({ removing = false }) { Text("Cancel") } }, title = { Text("Remove ${at.title}?") }, text = { Text("Any Pokémon still in it go too. The file you added it from isn't touched.") })
     note?.let { Note(it) { note = null } }
 }
 
@@ -242,25 +245,29 @@ private fun EventsPage(bank: PokeBank, back: () -> Unit, go: (Page) -> Unit) {
     var note by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { us ->
         if (us.isNotEmpty()) note = us.joinToString("\n\n") { u ->
-            try { val m = bank.add(c.contentResolver.openInputStream(u)!!.use { it.readBytes() }); "${m.title}, level ${m.level}, is in the bank." } catch (e: Problem) { e.message ?: "" } catch (e: Exception) { "That file couldn't be read." }
+            try {
+                val d = c.contentResolver.openInputStream(u)!!.use { it.upTo(2 shl 20) }
+                val name = c.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Save.sav"
+                bank.keepSave(d, name)?.let { "${it.title} is now in the row at the top of the bank." } ?: bank.add(d).let { m -> "${m.title}, level ${m.level}, is in the bank." }
+            } catch (e: Problem) { e.message ?: "" } catch (e: Exception) { "That file couldn't be read." }
         }
     }
     Titled("Events", back) { inset ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = inset) {
             item {
                 Heading("Wonder Cards")
-                Button({ pick.launch(arrayOf("*/*")) }, Modifier.padding(16.dp, 4.dp)) { Text("Add a card or Pokémon file") }
-                Hint("The files real giveaways used, for the DS games: .pcd, .pgt and .pgf. Single Pokémon saved by other tools work too: .pk1 to .pk5. Whatever's inside goes into the bank. Cards that give items don't work here yet.")
-                val hoenn = remember(tick) { bank.places.filter { it.gen == 3 } }
-                if (hoenn.isEmpty()) { Heading("Event tickets"); Hint("Add a Ruby, Sapphire, Emerald, FireRed or LeafGreen save first.") }
+                Button({ pick.launch(arrayOf("*/*")) }, Modifier.padding(16.dp, 4.dp)) { Text("Add a card, Pokémon or save file") }
+                Hint("The files real giveaways used, for the DS games: .pcd, .pgt and .pgf. Single Pokémon saved by other tools work too: .pk1 to .pk5. Whatever's inside goes into the bank. A whole save (.sav) full of event Pokémon gets its own place in the bank, so you can move out the ones you want. Cards that give items don't work here yet.")
+                val hoenn = remember(tick) { bank.places.filter { it.gen == 3 || it.kind == 4 } }
+                if (hoenn.isEmpty()) { Heading("Event tickets"); Hint("Add a Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen save first.") }
                 for (p in hoenn) {
                     Heading("Tickets for ${p.title}")
-                    for (i in 0..3) key(tick, i) {
+                    for (i in PokeBank.tickets.indices) key(tick, i) {
                         val has = remember { bank.ticket(i, p) }
-                        if (has != 0) ListItem({ Text(PokeBank.tickets[i]) }, Modifier.clickable(has == PokeBank.CAN) { note = try { bank.give(i, p); "${PokeBank.tickets[i]} is in the Key Items pocket. Take it to the ferry." } catch (e: Problem) { e.message }; tick++ }.testTag("ticket-$i-${p.id}"),
+                        if (has != 0) ListItem({ Text(PokeBank.tickets[i]) }, Modifier.clickable(has == PokeBank.CAN) { note = try { bank.give(i, p); if (i == 4) "The GS Ball is waiting. Walk into Goldenrod City's Pokémon Center and you'll be given it." else "${PokeBank.tickets[i]} is in the Key Items pocket. Take it to the ferry." } catch (e: Problem) { e.message }; tick++ }.testTag("ticket-$i-${p.id}"),
                             supportingContent = { Text(PokeBank.ticketFor[i]) }, trailingContent = { if (has == PokeBank.HAS) Icon(Icons.Default.Check, "You have it") })
                     }
-                    Hint("You catch these yourself. The ferry only runs once you've beaten the game.")
+                    Hint(if (p.gen == 2) "You catch it yourself. Give the ball to Kurt in Azalea Town, come back a day later, then take it to the shrine in Ilex Forest." else "You catch these yourself. The ferry only runs once you've beaten the game.")
                 }
                 Heading("Codes")
                 Switched("Allow cheat codes", codes) { codes = it; prefs.edit().putBoolean("showCheats", it).apply() }

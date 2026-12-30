@@ -721,6 +721,11 @@ static u8* keyItem(Bank* b, int item, int* free) {
 }
 int bank_ticket(Bank* b, int which, bool give) {
 	int g = b->game, free;
+	if (which == 4) {                                                 // the game looks for this when the player walks into Goldenrod's Pokémon Center
+		if (g != BANK_C) return BANK_TICKET_NO;
+		if (give) b->d[0x3E3C] = b->d[0x3E44] = 11;
+		return b->d[0x3E3C] == 11 ? BANK_TICKET_HAS : BANK_TICKET_CAN;
+	}
 	if (b->gen != 3 || which < 0 || which > 3) return BANK_TICKET_NO;
 	const u16* fl = g == BANK_E ? TICKETS[which].e : g == BANK_FRLG ? TICKETS[which].f : &TICKETS[which].r;
 	if (!fl[0]) return BANK_TICKET_NO;
