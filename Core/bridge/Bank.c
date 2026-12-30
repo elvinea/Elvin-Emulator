@@ -502,8 +502,8 @@ Bank* bank_open(const uint8_t* d, size_t n) {
 		if (listOK(d + 0x2F2C, 6) && listOK(d + 0x30C0, 20) && (u8) ~sum8(d + 0x2598, 0xF8B) == d[0x3523] && (d[0x284C] & 0x7F) < 12) {
 			b->gen = 1; b->boxes = 12; b->grown = d[0x284C] & 0x80;
 			b->game = d[0x29C3] == 0x54 || (!d[0x29C3] && d[0x271C]) ? BANK_Y : BANK_RB;
-		} else if (listOK(d + 0x288A, 6) && listOK(d + 0x2D6C, 20) && sumWide(d + 0x2009, 0xD60) == r16(d + 0x2D69)) { b->gen = 2; b->boxes = 14; b->game = BANK_GS; }
-		else if (listOK(d + 0x2865, 6) && listOK(d + 0x2D10, 20) && sumWide(d + 0x2009, 0xB7A) == r16(d + 0x2D0D)) { b->gen = 2; b->boxes = 14; b->game = BANK_C; }
+		} else if (listOK(d + 0x288A, 6) && listOK(d + 0x2D6C, 20) && r16(d + 0x2D69) && sumWide(d + 0x2009, 0xD60) == r16(d + 0x2D69)) { b->gen = 2; b->boxes = 14; b->game = BANK_GS; }
+		else if (listOK(d + 0x2865, 6) && listOK(d + 0x2D10, 20) && r16(d + 0x2D0D) && sumWide(d + 0x2009, 0xB7A) == r16(d + 0x2D0D)) { b->gen = 2; b->boxes = 14; b->game = BANK_C; }
 		int c, z;
 		for (int i = -1; b->gen && i < b->boxes; ++i) if ((b->gen == 2 || b->grown || i < 0) && !listOK(list12(b, i, &c, &z), i < 0 ? 6 : 20)) b->gen = 0;
 	} else if (n >= 0x20000 && n < 0x20000 + 0x200) {

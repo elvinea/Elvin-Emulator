@@ -67,6 +67,7 @@ int main(int c, char** v) {
 		char t[300], big[300]; int g = bank_species(i, t, sizeof t); if (g < 1 || g > 5 || strlen(t) > 250 || !*t || *t == '\n') { printf("FAIL page %d: %s\n", i, t); bad = 1; }
 		char* q = t; for (int k = 0; k < 3; ++k) q = strchr(q, '\n') + 1; from = atoi(q); q = strchr(q, '\n') + 1; if ((from != 0) != (*q != '\n' && *q != 0)) { printf("FAIL page %d says it's from %d by \"%s\"\n", i, from, q); bad = 1; }
 		if (from) { bank_species(from, big, sizeof big); char w[8]; snprintf(w, 8, "\n%d", i); if (!strstr(big, w)) { printf("FAIL %d and %d disagree\n", from, i); bad = 1; } }
+		if (i == 1) for (int z = 0; z < 6; ++z) { size_t n = z < 2 ? 0x8000 : z < 4 ? 0x20000 : 0x80000; uint8_t* e = malloc(n); memset(e, z & 1 ? 255 : 0, n); if (bank_open(e, n)) { printf("FAIL opened a blank file of %zu\n", n); bad = 1; } free(e); }
 		if (bank_species(0, t, 9) || bank_species(650, t, 9)) bad = 1;
 	}
 	if (!strcmp(v[1], "self")) {       // no PKHeX needed: every practice Pokémon into every other practice save it can go in, and back out of the file
