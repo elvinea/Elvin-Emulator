@@ -1,0 +1,198 @@
+/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ranlib: file: /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/libemu.a(gba_renderers_gl.c.o) has no symbols
+ok   e && emu_is_gba(e)
+ok   fabs(emu_fps(e) - 59.7275) < 0.01
+ok   w == 240 && h == 160
+ok   p[0] > 200 && p[1] == 0 && p[2] == 0
+ok   ((const uint8_t*) px)[0] == 0
+ok   peek32(e, 0x02000000) - f0 == 60
+ok   (peek32(e, 0x02000004) & 0x3FF) == (EMU_A | EMU_L | EMU_UP)
+ok   (peek32(e, 0x02000004) & 0x3FF) == 0
+     audio blocks loud=1692 silent=0 buffered=2029
+ok   loud > 1000 && silent == 0
+ok   emu_audio_buffered(e) > 48000 * 0.02 && emu_audio_buffered(e) < 48000 * 0.09
+ok   st && sn > 100000
+ok   emu_load_state(e, st, sn)
+ok   peek32(e, 0x02000000) == fs
+ok   !emu_load_state(e, "junk", 4)
+ok   peek32(e, 0x02000008) == 42
+ok   emu_set_cheats(e, "# Money\n0800019C:2063\n# Ram\n02000010:1234\n") == 2 && emu_cheats_rejected(e) == 0
+ok   peek32(e, 0x02000008) == 0x63
+ok   (peek32(e, 0x02000010) & 0xFFFF) == 0x1234
+ok   emu_set_cheats(e, "!disabled\n# Money\n0800019C:2063\n") == 1
+ok   peek32(e, 0x02000008) == 42
+ok   emu_set_cheats(e, "") == 0
+ok   peek32(e, 0x02000008) == 42
+ok   emu_set_cheats(e, "# Bad\nhello\n") == 1 && emu_cheats_rejected(e) == 1
+     save file 32768 bytes, first byte 206
+ok   sv && svn >= 32768 && sv[0] != 0xFF
+ok   !emu_open("not a rom", 9, "/tmp/x.sav", 48000)
+     /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/good1.zip -> My Game (E).gba 4096
+ok   u && un == n && !memcmp(u, rom, n) && !strcmp(nm, "My Game (E).gba")
+     /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/good2.zip -> My Game (E).gba 4096
+ok   u && un == n && !memcmp(u, rom, n) && !strcmp(nm, "My Game (E).gba")
+     /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/none.zip ->  0
+ok   !u
+     /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/cut.zip ->  0
+ok   !u
+     /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/tiny.zip ->  0
+ok   !u
+     /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/corrupt.zip ->  0
+ok   !u
+all engine checks passed
+/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ranlib: file: /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/libemu.a(gba_renderers_gl.c.o) has no symbols
+ok   emu_identify(v[1], head) == 3 && !memcmp(head + 12, "TEST", 4)
+ok   emu_identify(v[2], head) == 3
+ok   emu_identify(v[3], head) == 2
+ok   emu_identify("/nope", head) == 0
+ok   emu_identify(v[4], head) == 0
+ok   e && emu_is_ds(e) && !emu_is_gba(e)
+ok   fabs(emu_fps(e) - 59.826) < 0.01
+     frames counted by the game: 25
+ok   f0 > 10
+ok   OUT(0) - f0 == 60
+ok   w == 256 && h == 384
+ok   q[0] > 200 && q[1] == 0 && q[2] == 0
+ok   q[0] == 0 && q[1] == 0 && q[2] > 200
+ok   OUT(1) == (EMU_X | EMU_L | EMU_UP)
+ok   OUT(1) == EMU_Y
+ok   OUT(1) == 0
+ok   OUT(4) == 1
+ok   q[1] > 200 && q[2] == 0
+     touch reads 01E00140 then 0AA00DC0
+ok   (b & 0xFFF) > (a & 0xFFF) + 1500 && (b >> 16) > (a >> 16) + 1500
+ok   OUT(4) == 0
+     audio blocks loud=1689 silent=0 buffered=2006
+ok   loud > 1000 && silent == 0
+ok   emu_audio_buffered(e) > 900 && emu_audio_buffered(e) < 4400
+ok   OUT(3) == s0 + 1
+     state 91 KB in 50 ms
+ok   st && n > 10000
+ok   emu_load_state(e, st, n)
+ok   OUT(0) == fs
+ok   OUT(0) == fs + 5
+ok   !emu_load_state(e, "junkjunkjunk", 12)
+ok   emu_set_cheats(e, "# Always\n02210000 0000BEEF\n# Hold\n94000130 FFFB0000\n02210004 0000CAFE\nD2000000 00000000\n!disabled\n# Off\n02210008 00000001\n") == 3 && !emu_cheats_rejected(e)
+ok   p32(e, 0x02210000) == 0xBEEF && p32(e, 0x02210004) != 0xCAFE && p32(e, 0x02210008) != 1
+ok   p32(e, 0x02210004) == 0xCAFE
+ok   emu_set_cheats(e, "# Bad\nhello\n") == 1 && emu_cheats_rejected(e) == 1
+ok   OUT(0) > 10 && OUT(0) < 45
+SPEED on this computer: 3D scene 50 fps, idle 146 fps (60 needed)
+ok   f
+     save file 8192 bytes, byte 1, expected 1
+ok   saved == (s2 & 255)
+ok   (OUT(3) & 255) == (s2 & 255)
+ok   e && emu_is_gba(e)
+ok   !emu_open_file(v[4], "/tmp/x", 48000)
+all DS checks passed
+/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ranlib: file: /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/libemu.a(gba_renderers_gl.c.o) has no symbols
+     GBA: 600 and 600 frames, 1800 and 1800 transfers, mistakes 0 0, last 07080708 07080708
+ok   G(0,1) > 1500 && G(0,1) - G(1,1) + 1 <= 2
+ok   !G(0,2) && !G(1,2)
+ok   G(0,3) == 0 && G(1,3) == 1
+ok   G(1,5) == EMU_B && G(0,5) == EMU_START
+ok   emu_link_saves(l) == 0 && !emu_link_saving(l)
+ok   pw == 240 && ph == 160 && px[256 * 20 + 5] != 0
+ok   1
+ok   emu_link_saving(l)
+ok   !emu_link_saving(l) && emu_link_saves(l) == 1
+ok   z == 32768 && s0[0] == 0xFF && s1[0] != 0xFF && s1[64] == 0xFF
+     normal mode: 150 150
+ok   G(0,6) > 100 && G(1,6) + 3 > G(0,6)
+ok   st && z > 1000
+ok   w(q, 0, 0x02000000) > 900
+ok   same
+ok   emu_link_saves(a) == emu_link_saves(b)
+     GB: transfers 250 250, mistakes 0 0, clock 1 0
+ok   B(0,3) > 200 && B(0,3) == B(1,3) && !B(0,4) && !B(1,4) && B(k,5) && !B(!k,5)
+ok   B(k,6) + 1 == B(k,2) && B(k,6) + 1 == B(!k,1)
+     GB: transfers 250 250, mistakes 0 0, clock 0 1
+ok   B(0,3) > 200 && B(0,3) == B(1,3) && !B(0,4) && !B(1,4) && B(k,5) && !B(!k,5)
+ok   B(k,6) + 1 == B(k,2) && B(k,6) + 1 == B(!k,1)
+ok   emu_link_load(l, 0, r, n, NULL, 0, NULL, 0, 0) && emu_link_load(l, 1, g, gn, NULL, 0, "junk", 4, 0) && !emu_link_start(l)
+ok   !emu_link_load(l, 0, "x", 1, NULL, 0, NULL, 0, 0)
+SPEED two games at once: 523 fps (60 needed)
+all link checks passed
+     lag 12: ping 33, frames 900 903, waits 1480 1388, reasons 0 1, saves 1 1
+ok   a.sum && a.sum == b.sum
+ok   emu_net_reason(b.n) == EMU_NET_LEFT && emu_net_reason(a.n) == EMU_NET_OK
+ok   a.saves == 1 && a.first != 0xFF
+ok   b.saves >= 1 && b.first == 0xFF
+ok   !strcmp(s, "Sam")
+ok   !strcmp(s, "James é")
+ok   !strcmp(s, "Link One")
+ok   !strcmp(s, "aa")
+ok   emu_net_side(a.n) == 0 && emu_net_side(b.n) == 1
+     lag 80: ping 208, frames 700 708, waits 2577 2612, reasons 0 1, saves 1 1
+ok   a.sum && a.sum == b.sum
+     lag 12: ping 32, frames 307 304, waits 795 292, reasons 2 2, saves 1 1
+ok   emu_net_reason(a.n) == EMU_NET_LOST && emu_net_reason(b.n) == EMU_NET_LOST
+ok   a.frames < 340
+ok   a.saves == 1 && a.first != 0xFF && b.saves == 1
+ok   emu_net_status(y) == EMU_NET_ENDED && emu_net_reason(y) == EMU_NET_SYSTEM
+ok   n == -1
+ok   emu_net_reason(x) == EMU_NET_SYSTEM
+ok   emu_net_status(y) == EMU_NET_MET
+ok   emu_net_reason(x) == EMU_NET_NO_GAME
+ok   1
+all net checks passed
+ok   a && b
+ok   Platform::MP_SendPacket((u8*) "none", 4, 1, a) == 0 && Platform::MP_RecvPacket(in, &t, a) == 0
+ok   Platform::MP_SendPacket((u8*) "beacon", 6, 100, a) == 6
+ok   Platform::MP_RecvPacket(in, &t, b) == 6 && !memcmp(in, "beacon", 6) && t == 100
+ok   Platform::MP_RecvPacket(in, &t, b) == 0
+ok   got == 2 && !memcmp(in, "yes", 3)
+ok   Platform::MP_RecvReplies(in, 300, 2, a) == 0
+ok   w >= 20 && w < 900
+ok   Platform::MP_RecvHostPacket(in, &t, b) == -1
+ok   1
+all DS wireless checks passed
+     code of 101: gs1aeaaet5ei3ambww2qbmaeonyolocnkicar7qaaab2puqjqfiiabnh2iyjjqw3q5jomqho2lunaqgcidwmvzhsidmn5xgoiagni
+ok   k > 40 && k < 220
+ok   emu_wire_doors(a) & EMU_WIRE_ONLINE
+ok   emu_wire_read(up, &sys, name, 40) == 1 && sys == 2 && !strncmp(name, "Jamés", 6)
+ok   emu_wire_read(up, &sys, name, 40) == 1
+ok   emu_wire_read("hello gs1 there", &sys, name, 40) == 0 && emu_wire_read("", &sys, name, 40) == 0
+     damaged codes let through: 0
+ok   hits <= 1
+ok   until(b, EMU_WIRE_CONNECTED, 5000)
+ok   emu_wire_read(up, &sys, name, 40) == 2
+ok   emu_wire_reply(z, up) == 2
+ok   emu_wire_reply(a, up) == 1
+ok   emu_wire_reply(a, "no") == 0
+ok   emu_wire_open(up, "", 2, "x") == NULL
+ok   emu_wire_status(z) == EMU_WIRE_READY
+ok   emu_wire_status(d) != EMU_WIRE_CONNECTED
+ok   until(a, EMU_WIRE_READY, 12000)
+ok   emu_wire_code(a, code, 700) > 40
+ok   b != NULL
+ok   until(b, EMU_WIRE_CONNECTED, 15000) && until(a, EMU_WIRE_CONNECTED, 15000)
+ok   emu_wire_open("gs1aaaaaaaaaaaaaaaaaaaaaaaaaa", "", 2, "x") == NULL
+     loss 0% lag 0: ping 0, frames 700 700, waits 42 23, reasons 0 1
+ok   p.sum && p.sum == q.sum
+ok   emu_net_reason(q.n) == EMU_NET_LEFT
+ok   until(a, EMU_WIRE_READY, 12000)
+ok   emu_wire_code(a, code, 700) > 40
+ok   b != NULL
+ok   until(b, EMU_WIRE_CONNECTED, 15000) && until(a, EMU_WIRE_CONNECTED, 15000)
+ok   emu_wire_open("gs1aaaaaaaaaaaaaaaaaaaaaaaaaa", "", 2, "x") == NULL
+     loss 8% lag 45: ping 111, frames 700 703, waits 2512 2522, reasons 0 1
+ok   p.sum && p.sum == q.sum
+ok   emu_net_reason(q.n) == EMU_NET_LEFT
+ok   until(a, EMU_WIRE_READY, 12000)
+ok   emu_wire_code(a, code, 700) > 40
+ok   b != NULL
+ok   until(b, EMU_WIRE_CONNECTED, 15000) && until(a, EMU_WIRE_CONNECTED, 15000)
+ok   emu_wire_open("gs1aaaaaaaaaaaaaaaaaaaaaaaaaa", "", 2, "x") == NULL
+     loss 20% lag 20: ping 56, frames 700 703, waits 1708 1750, reasons 0 1
+ok   p.sum && p.sum == q.sum
+ok   emu_net_reason(q.n) == EMU_NET_LEFT
+     830 KB at loss 0% lag 0 took 59 ms, status 3 reason 0
+ok   emu_net_status(y) >= EMU_NET_RUNNING && emu_net_reason(y) != EMU_NET_LOST && emu_net_reason(y) != EMU_NET_VERSION && ms() - t < 40000
+     830 KB at loss 3% lag 40 took 3982 ms, status 3 reason 0
+ok   emu_net_status(y) >= EMU_NET_RUNNING && emu_net_reason(y) != EMU_NET_LOST && emu_net_reason(y) != EMU_NET_VERSION && ms() - t < 40000
+     830 KB at loss 10% lag 80 took 8758 ms, status 3 reason 0
+ok   emu_net_status(y) >= EMU_NET_RUNNING && emu_net_reason(y) != EMU_NET_LOST && emu_net_reason(y) != EMU_NET_VERSION && ms() - t < 40000
+all wire checks passed
+/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ranlib: file: /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T//emu-test/libemu.a(gba_renderers_gl.c.o) has no symbols
+     67 moved, 65 evolved
+bank checks passed
