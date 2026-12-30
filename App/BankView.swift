@@ -173,13 +173,13 @@ struct MonView: View {
     private func row(_ p: PokeBank.Place) -> some View {
         let r = Result { try bank.plan(mon, to: p) }
         var no: String?; if case .failure(let e) = r { no = e.localizedDescription }
-        return Button { ask(p) } label: {
+        return Button { if no == nil { ask(p) } } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.title).foregroundStyle(no == nil ? Color.accentColor : .secondary)
-                if let no { Text(no).font(.subheadline).foregroundStyle(.secondary) } else if !p.isBank, p.gen != mon.gen { Text("Gen \(mon.gen) to Gen \(p.gen)").font(.subheadline).foregroundStyle(.secondary) }
+                if let no { Text(no).font(.subheadline).foregroundStyle(Color(white: 0.7)) } else if !p.isBank, p.gen != mon.gen { Text("Gen \(mon.gen) to Gen \(p.gen)").font(.subheadline).foregroundStyle(.secondary) }
             }
         }
-        .disabled(no != nil).accessibilityIdentifier("to-\(p.id)")
+        .accessibilityRemoveTraits(no == nil ? [] : .isButton).accessibilityIdentifier("to-\(p.id)")
     }
     /// Says everything that'll change before anything does.
     private func ask(_ p: PokeBank.Place?) {
