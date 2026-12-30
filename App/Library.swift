@@ -43,6 +43,10 @@ struct Game: Identifiable, Hashable {
         return t.isEmpty ? base : t
     }
     static let extensions: Set<String> = ["gba", "gb", "gbc", "nds", "zip"]
+    static func all() -> [Game] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: Folders.games.path)) ?? [])
+            .filter { isGame($0) && !$0.hasPrefix(".") }.map(Game.init(file:)).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
     static func isGame(_ name: String) -> Bool { extensions.contains((name as NSString).pathExtension.lowercased()) }
 }
 
@@ -142,9 +146,7 @@ final class Library: ObservableObject {
     init() { Folders.make(); refresh() }
 
     func refresh() {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: Folders.games.path)) ?? []
-        games = names.filter { Game.isGame($0) && !$0.hasPrefix(".") }.map(Game.init(file:))
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        games = Game.all()
         for g in games where systems[g.file] == nil { systems[g.file] = Library.system(g) }
         version += 1
     }

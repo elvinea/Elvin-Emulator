@@ -26,7 +26,7 @@ jobs:
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build \
             | tee /tmp/build.log | grep -E "error:|warning: |BUILD|\*\*" | sort -u \
-            || { grep "error:" /tmp/build.log | sort -u | head -8 | sed 's/^/::error::/'; exit 1; }
+            || { grep -E "^/.*: error:" /tmp/build.log | sort -u | head -8 | sed 's/^/::error::/'; exit 1; }
       - name: Package .ipa (Sideloadly signs it)
         run: |
           mkdir -p Payload
