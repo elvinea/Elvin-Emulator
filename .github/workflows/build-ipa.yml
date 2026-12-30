@@ -22,9 +22,6 @@ jobs:
           has() { if echo "$F" | grep -qE "$1"; then echo yes; else echo no; fi; }
           S=$(has "^(App|Core|UITests)/|^project.yml"); case "$SAID" in *"[quick]"*) S=no;; esac
           echo "engine=$(has "^Core/|^Tests/(engine|ds|link|bank|build)")" >> "$GITHUB_OUTPUT"; echo "screens=$S" >> "$GITHUB_OUTPUT"; cat "$GITHUB_OUTPUT"
-          # Starting the simulated iPhone now means it's ready by the time it's needed
-          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
-          echo "DEV=$DEV" >> "$GITHUB_ENV"; xcrun simctl boot "$DEV" || true
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Build (unsigned)
@@ -56,6 +53,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/emu-shots
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
           ONLY=; [ "${{ steps.need.outputs.screens }}" = yes ] || ONLY=-only-testing:UnitTests
           xcodebuild -project ElvinEmulator.xcodeproj -scheme ElvinEmulator -destination "id=$DEV" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO $ONLY test 2>&1 | tee /tmp/emu-shots/test.log \
