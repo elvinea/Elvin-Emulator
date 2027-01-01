@@ -463,6 +463,7 @@ struct SettingsView: View {
                     LabeledContent("Version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                     Link("mGBA 0.10.5 by Jeffrey Pfau (MPL 2.0)", destination: URL(string: "https://github.com/mgba-emu/mgba")!)
                     Link("melonDS 1.1 by Arisotura and team (GPL 3)", destination: URL(string: "https://github.com/melonDS-emu/melonDS")!)
+                    Link("Pokémon pictures downloaded from PokeAPI", destination: URL(string: "https://github.com/PokeAPI/sprites")!)
                     Link("Pokémon save formats from PKHeX (GPL 3)", destination: URL(string: "https://github.com/kwsch/PKHeX")!)
                     Link("This app's source code (GPL 3)", destination: URL(string: "https://github.com/elvinea/Elvin-Emulator")!)
                     Link("Lettering: Chakra Petch by Cadson Demak (OFL)", destination: URL(string: "https://fonts.google.com/specimen/Chakra+Petch")!)

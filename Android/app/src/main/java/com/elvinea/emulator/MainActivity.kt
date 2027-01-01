@@ -104,6 +104,7 @@ fun AppTheme(content: @Composable () -> Unit) {
 /** Fills the app with the built-in test program, for the automated checks only. */
 object Demo {
     fun seed(c: Context) {
+        Sprites.demo = true
         Prefs.of(c).edit().putBoolean("shelfDS", false).putString("linkName", "James").putBoolean("showCheats", true).apply()
         listOf(Folders.games, Folders.saves, Folders.cheats, Folders.states, PokeBank.folder).forEach { it.deleteRecursively(); it.mkdirs() }
         val rom = c.assets.open("testrom.gba").use { it.readBytes() }

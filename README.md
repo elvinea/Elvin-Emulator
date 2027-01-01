@@ -32,6 +32,8 @@ In a DS game: Cheats, then Codes from the web, then **Choose usrcheat.dat**. The
 ### The Pokémon bank
 Tap the box on the shelf. Pick a game, tap a Pokémon, and move it to the bank or straight into another game. It reads the saves of every main game from Red and Blue to Black 2 and White 2 (not the Japanese or Korean ones).
 
+- **Moving and sorting:** tap the hand, pick as many as you like, go to any box or game, and tap a space. The arrows button sorts one box or every box by number, name, level, generation or type. Tap a box's name to see them all and name the bank's own.
+- Pictures aren't part of the app. Each is downloaded from [PokeAPI's collection](https://github.com/PokeAPI/sprites) the first time it's on screen and kept on the phone. They belong to The Pokémon Company.
 - Pokémon move within a generation, or one generation up or down at a time. The app says what they'd lose or gain first.
 - Gen 1 to 2, 3 to 4 and 4 to 5 follow the real games' rules, except that Pokémon keep HM moves. Gen 2 to 3, and coming back down from Gen 3, 4 or 5, never existed, so those rules are the app's own.
 - **Evolve** does trade evolutions, including ones that need an item.

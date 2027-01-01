@@ -54,6 +54,8 @@ struct Mon: Identifiable, Equatable {
     var dexCount: Int { Set(yours.keys).union(caught.keys).count }
     private var dir: URL { practice ? Self.folder.appendingPathComponent("Practice", isDirectory: true) : Self.folder }
     private var file: URL { dir.appendingPathComponent("bank.dat") }
+    private var named: URL { dir.appendingPathComponent("names.json") }
+    private var names: [String: String] = [:]
     private var saves: URL { dir.appendingPathComponent("Saves", isDirectory: true) }
     private let fm = FileManager.default
 
@@ -79,6 +81,7 @@ struct Mon: Identifiable, Equatable {
         for n in ((try? fm.contentsOfDirectory(atPath: saves.path)) ?? []).sorted() where n.hasSuffix(".sav") {
             if let x = place(saves.appendingPathComponent(n), id: "save:" + n, title: String(n.dropLast(4)), game: nil) { p.append(x) }
         }
+        names = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: named))) as? [String: String]) ?? [:]
         look(p); places = p; others = no
     }
     private func look(_ all: [Place]) {
@@ -153,6 +156,103 @@ struct Mon: Identifiable, Equatable {
         load()
     }
     func release(box: Int, slot: Int) throws { try drop(box, slot); load() }
+
+    // MARK: sorting boxes out
+    /// One that's been picked up, and where it was.
+    struct Carry { let mon: Mon, box: Int, slot: Int }
+    enum Order: String, CaseIterable, Identifiable { case number = "Pokédex number", name = "Name", level = "Level", gen = "Generation", type = "Type"; var id: String { rawValue } }
+    func boxName(_ p: Place, _ box: Int) -> String { box < 0 ? "Party" : p.isBank ? names["\(box)"] ?? "Box \(box + 1)" : "Box \(box + 1)" }
+    /// Only the bank's own boxes can be named. An empty name puts the number back.
+    func rename(_ box: Int, _ name: String) throws {
+        let n = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24)); names["\(box)"] = n.isEmpty ? nil : n
+        do { try JSONSerialization.data(withJSONObject: names, options: .sortedKeys).write(to: named, options: .atomic) } catch { throw Vault.Problem.disk }
+        objectWillChange.send()
+    }
+    /// How many are in each box.
+    func counts(_ p: Place) -> [Int] {
+        guard let u = p.url else { return (0..<p.boxes).map { b in (0..<Self.perBox).filter { let i = b * Self.perBox + $0; return i < held.count && held[i].gen > 0 }.count } }
+        guard let s = try? SaveBox(u) else { return [] }
+        return (0..<p.boxes).map { b in (0..<p.slots).filter { s.get(b, $0) != nil }.count }
+    }
+    /// What would happen to these on the way: the ones that can go, what they'd lose or gain, and why any can't.
+    func check(_ l: [Carry], to: Place) -> (go: [(Carry, BankMon)], changes: [String], stay: [String]) {
+        var go: [(Carry, BankMon)] = [], changes: [String] = [], stay: [String] = []
+        for c in l { do { let p = try plan(c.mon, to: to); go.append((c, p.mon)); changes += p.notes.map { "\(c.mon.title): \($0)." } } catch { stay.append("\(c.mon.title): \(error.localizedDescription)") } }
+        return (go, changes, stay)
+    }
+    /// Puts them down from a space onwards, filling free spaces and running on into the next boxes. Any that can't go stay where they were.
+    /// Everything's worked out before anything is written. Returns how many moved.
+    @discardableResult func arrange(_ l: [Carry], from: Place, to: Place, box: Int, slot: Int = 0) throws -> Int {
+        let same = from == to, go = same ? l.map { ($0, $0.mon.raw) } : check(l, to: to).go
+        guard !go.isEmpty, box >= 0 else { return 0 }
+        let source = try from.url.map { try SaveBox($0) }
+        var store = held; while store.count < Self.perBox * Self.bankBoxes { store.append(BankMon()) }
+        // Last place first, because Game Boy boxes close up when one's taken out
+        for c in go.map(\.0).sorted(by: { $0.box != $1.box ? $0.box < $1.box : $0.slot > $1.slot }) {
+            let i = c.box * Self.perBox + c.slot
+            guard let now = source != nil ? source!.get(c.box, c.slot) : i < store.count && store[i].gen > 0 ? store[i] : nil, Mon(now).data == c.mon.data else { throw Failure(errorDescription: "That box has changed since. Go back and open the bank again.") }
+            if let source { guard source.take(c.box, c.slot) else { throw Failure(errorDescription: c.box < 0 ? "The party needs at least one that can battle, so they can't all go." : "\(c.mon.title) couldn't be taken out.") } } else { store[i] = BankMon() }
+        }
+        let there = same ? source : try to.url.map { try SaveBox($0) }
+        var b = box, s = slot, seen = 0
+        for (_, m) in go {
+            var done = false
+            while !done {
+                if let there, to.gen <= 2 { done = there.put(b, m) >= 0 }
+                while !done, to.isBank || to.gen > 2, s < to.slots {
+                    if let there { done = there.put(b, m, at: s) >= 0 } else if store[b * Self.perBox + s].gen == 0 { store[b * Self.perBox + s] = m; done = true }
+                    s += 1
+                }
+                if !done { b = (b + 1) % to.boxes; s = 0; seen += 1; if seen > to.boxes { throw Failure(errorDescription: "There isn't enough room in \(to.title), so nothing was moved.") } }
+            }
+        }
+        // Where they're going is written first
+        if let there { if let g = to.game { Vault.keep(g) }; try there.save(); touched(to) }
+        if from.isBank || to.isBank { let was = held; held = store; do { try keep() } catch { held = was; throw error } }
+        if let source, !same { if let g = from.game { Vault.keep(g) }; try source.save(); touched(from) }
+        load()
+        return go.count
+    }
+    /// One box, or every box run together from the first. Eggs go last.
+    func sort(_ p: Place, box: Int?, by o: Order) throws {
+        let range = box.map { $0...$0 } ?? 0...(p.boxes - 1)
+        let s = try p.url.map { try SaveBox($0) }
+        var all: [(mon: Mon, words: String, n: Int)] = []
+        for b in range { for i in 0..<p.slots {
+            let k = b * Self.perBox + i
+            guard let r = s != nil ? s!.get(b, i) : k < held.count && held[k].gen > 0 ? held[k] : nil else { continue }
+            let m = Mon(r), d = (1...649).contains(m.species) ? DexPage.at(m.species) : nil
+            all.append((m, o == .name ? m.name.lowercased() : o == .type ? d?.types.first ?? "" : "", o == .level ? -m.level : o == .gen ? m.gen * 1000 + m.species : m.species))
+        } }
+        let sorted = all.enumerated().sorted { x, y in
+            let a = x.element, b = y.element
+            if a.mon.egg != b.mon.egg { return b.mon.egg }
+            if a.words != b.words { return a.words < b.words }
+            if a.n != b.n { return a.n < b.n }
+            if a.mon.species != b.mon.species { return a.mon.species < b.mon.species }
+            if a.mon.level != b.mon.level { return a.mon.level > b.mon.level }
+            return x.offset < y.offset
+        }.map(\.element.mon.raw)
+        guard !sorted.isEmpty else { return }
+        if let s {
+            for b in range { for i in (0..<p.slots).reversed() { _ = s.take(b, i) } }
+            var b = range.lowerBound
+            for m in sorted { while s.put(b, m) < 0 { b += 1; guard b <= range.upperBound else { throw Failure(errorDescription: "Something didn't add up, so nothing was changed.") } } }
+            if let g = p.game { Vault.keep(g) }
+            try s.save(); touched(p)
+        } else {
+            let was = held; while held.count < Self.perBox * Self.bankBoxes { held.append(BankMon()) }
+            for i in range.lowerBound * Self.perBox..<(range.upperBound + 1) * Self.perBox { let k = i - range.lowerBound * Self.perBox; held[i] = k < sorted.count ? sorted[k] : BankMon() }
+            do { try keep() } catch { held = was; throw error }
+        }
+        load()
+    }
+    func release(_ l: [Carry]) throws {
+        let was = held
+        for c in l { let i = c.box * Self.perBox + c.slot; if i >= 0, i < held.count { held[i] = BankMon() } }
+        do { try keep() } catch { held = was; throw error }
+        load()
+    }
     /// A Wonder Card, or one Pokémon's file. Goes into the bank. Returns what arrived.
     func add(file d: Data) throws -> (Mon, String) {
         var m = BankMon(), t = [CChar](repeating: 0, count: 200)

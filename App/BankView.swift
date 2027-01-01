@@ -18,6 +18,13 @@ struct BankView: View {
     @State private var removing = false
     @State private var why = false
     @State private var note: String?
+    /// Picking up: what's been picked up, and from where. It stays picked up while you look through other boxes and games.
+    @State private var picking = false
+    @State private var carry: [PokeBank.Carry] = []
+    @State private var carryFrom: PokeBank.Place?
+    @State private var boxes = false
+    @State private var ask: Ask?
+    private struct Ask { let title: String, text: String, button: String; var risky = false; let act: () throws -> Void }
     private struct Spot: Identifiable { let mon: Mon, slot: Int; var id: UUID { mon.id } }
 
     init(start: Game? = nil, practice: Bool = false) { self.start = start; _bank = StateObject(wrappedValue: PokeBank(practice: practice)) }
@@ -35,6 +42,12 @@ struct BankView: View {
         .sheet(item: $picked) { s in
             if let at { MonView(bank: bank, mon: s.mon, place: at, box: box, slot: s.slot) { said in picked = nil; look(); if let said { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { note = said } } } }
         }
+        .safeAreaInset(edge: .bottom) { if picking, let at { carryBar(at) } }
+        .sheet(isPresented: $boxes) { if let at { BoxList(bank: bank, place: at, now: box) { b in boxes = false; box = b; look() } } }
+        .alert(ask?.title ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
+            Button(a.button, role: a.risky ? .destructive : nil) { attempt(a.act) }
+            Button("Cancel", role: .cancel) {}
+        } message: { a in Text(a.text) }
         .sheet(isPresented: $dex) { DexView(bank: bank) { s in dex = false; go(s.place); box = s.box; look() } }
         .sheet(isPresented: $events, onDismiss: look) { EventsView(bank: bank) }
         .fullScreenCover(isPresented: $practising) { BankView(practice: true).environmentObject(library) }
@@ -94,12 +107,19 @@ struct BankView: View {
         .onChange(of: at?.id) { _, id in if let id { withAnimation { row.scrollTo(id) } } } }
     }
     private func pager(_ p: PokeBank.Place) -> some View {
-        HStack {
+        HStack(spacing: 8) {
             Button { turn(-1, p) } label: { RoundButton(symbol: "arrow.left", name: "Previous box") }
-            Spacer()
-            Text(box < 0 ? "Party" : "Box \(box + 1)").font(Look.font(21)).foregroundStyle(.white).contentTransition(.numericText())
-            Spacer()
+            Button { boxes = true } label: {
+                HStack(spacing: 5) { Text(bank.boxName(p, box)).font(Look.font(20)).lineLimit(1).minimumScaleFactor(0.6); Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)) }
+                    .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("boxes").accessibilityHint("Shows every box")
             Button { turn(1, p) } label: { RoundButton(symbol: "arrow.right", name: "Next box") }
+            Menu {
+                Section("Sort this box by") { ForEach(PokeBank.Order.allCases) { o in Button(o.rawValue) { sort(p, box, o) } } }
+                Menu("Sort every box by") { ForEach(PokeBank.Order.allCases) { o in Button(o.rawValue) { sort(p, nil, o) } } }
+            } label: { RoundButton(symbol: "arrow.up.arrow.down", name: "Sort") }.accessibilityLabel("Sort").disabled(box < 0 || picking).opacity(box < 0 || picking ? 0.4 : 1)
+            Button { picking.toggle(); drop() } label: { RoundButton(symbol: "hand.raised.fill", name: picking ? "Stop picking up" : "Pick up", fill: picking ? Look.lime : .black.opacity(0.3), ink: picking ? Look.ink : .white) }
         }
         .padding(.horizontal, 16)
     }
@@ -107,8 +127,13 @@ struct BankView: View {
         ScrollView {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(Array(mons.enumerated()), id: \.offset) { i, m in
-                    if let m { Button { picked = Spot(mon: m, slot: i) } label: { MonTile(mon: m) }.buttonStyle(.plain) }
-                    else { RoundedRectangle(cornerRadius: 14).fill(Look.under(bank.practice)).frame(height: 74).accessibilityHidden(true) }
+                    if let m {
+                        Button { if picking { toggle(m, i, p) } else { picked = Spot(mon: m, slot: i) } } label: { MonTile(mon: m, picked: isCarried(p, i)) }.buttonStyle(.plain)
+                            .contextMenu { if !isCarried(p, i) { Button { picking = true; toggle(m, i, p) } label: { Label("Pick up", systemImage: "hand.raised") } } }
+                    } else {
+                        Button { put(p, i) } label: { RoundedRectangle(cornerRadius: 14).fill(Look.under(bank.practice)).overlay { if !carry.isEmpty, box >= 0 { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.lime.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [5, 5])) } }.frame(height: MonTile.height) }
+                            .buttonStyle(.plain).disabled(carry.isEmpty || box < 0).accessibilityLabel("Space \(i + 1)").accessibilityHidden(carry.isEmpty || box < 0)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -116,6 +141,51 @@ struct BankView: View {
             Text(bank.practice ? "These saves are pretend, so nothing here touches your games." : "The bank reads each game's own save. Save inside the game before you come here.").font(Look.font(14, .medium)).foregroundStyle(Look.soft).multilineTextAlignment(.center).padding(16)
         }
         .scrollIndicators(.hidden)
+    }
+    private func carryBar(_ p: PokeBank.Place) -> some View {
+        let here = mons.indices.filter { mons[$0] != nil }, all = !here.isEmpty && here.allSatisfy { isCarried(p, $0) }, mine = carry.isEmpty || carryFrom == p
+        return VStack(spacing: 10) {
+            Text(carry.isEmpty ? "Tap the ones you want to move." : "\(carry.count) picked up. Go to any box or game, then tap a space.").font(Look.font(15, .medium)).foregroundStyle(.white).multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                Button(all ? "None" : "All") { for i in here where isCarried(p, i) == all { toggle(mons[i]!, i, p) } }.buttonStyle(SlabStyle(fill: Look.under(bank.practice))).disabled(!mine || here.isEmpty).opacity(!mine || here.isEmpty ? 0.4 : 1)
+                if carryFrom?.isBank == true, !carry.isEmpty {
+                    Button("Release") { let l = carry; ask = Ask(title: "Release \(l.count == 1 ? l[0].mon.title : "these \(l.count)")?", text: "They can't be brought back.", button: "Release", risky: true) { try bank.release(l); drop(); look() } }.buttonStyle(SlabStyle(fill: Look.under(bank.practice)))
+                }
+                Button("Put here") { put(p, 0) }.buttonStyle(SlabStyle(fill: Look.lime, ink: Look.ink)).disabled(carry.isEmpty || box < 0).opacity(carry.isEmpty || box < 0 ? 0.4 : 1)
+            }
+        }
+        .padding(14).background(Look.ink, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 12).padding(.bottom, 4)
+    }
+    private func isCarried(_ p: PokeBank.Place, _ i: Int) -> Bool { carryFrom == p && carry.contains { $0.box == box && $0.slot == i } }
+    private func drop() { carry = []; carryFrom = nil }
+    private func toggle(_ m: Mon, _ i: Int, _ p: PokeBank.Place) {
+        if let k = carry.firstIndex(where: { $0.box == box && $0.slot == i }), carryFrom == p { carry.remove(at: k); if carry.isEmpty { carryFrom = nil }; return }
+        guard carryFrom == nil || carryFrom == p else { note = "You're carrying some from \(carryFrom!.title). Put those down first."; return }
+        carryFrom = p; carry.append(.init(mon: m, box: box, slot: i))
+    }
+    private func attempt(_ f: () throws -> Void) { do { try f() } catch { let t = error.localizedDescription; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { note = t } } }
+    private func few(_ l: [String]) -> String { l.prefix(5).joined(separator: "\n") + (l.count > 5 ? "\nand \(l.count - 5) more" : "") }
+    /// Says what'll change first, if anything will.
+    private func put(_ p: PokeBank.Place, _ slot: Int) {
+        guard let from = carryFrom, box >= 0 else { return }
+        let l = carry, b = box, act = { try bank.arrange(l, from: from, to: p, box: b, slot: slot); drop(); look() }
+        var t: [String] = [], n = l.count
+        if from != p {
+            let c = bank.check(l, to: p); n = c.go.count
+            if n == 0 { note = few(c.stay); return }
+            if !c.stay.isEmpty { t.append("Staying where they are:\n" + few(c.stay)) }
+            if !c.changes.isEmpty { t.append(few(c.changes)) }
+        }
+        t += warning(from == p ? [p] : [from, p])
+        if t.isEmpty { attempt(act) } else { ask = Ask(title: "Move \(n == 1 && l.count == 1 ? l[0].mon.title : "\(n)") to \(p.title)?", text: t.joined(separator: "\n\n"), button: "Move", act: act) }
+    }
+    private func warning(_ l: [PokeBank.Place]) -> [String] {
+        let g = l.compactMap(\.game).filter { StateSlot.auto($0).exists }
+        return g.isEmpty ? [] : ["\(g.map(\.title).joined(separator: " and ")) will start from the last save made inside the game. Anything you've done since then is lost."]
+    }
+    private func sort(_ p: PokeBank.Place, _ b: Int?, _ o: PokeBank.Order) {
+        let act = { try bank.sort(p, box: b, by: o); look() }, t = (b == nil ? ["Every Pokémon in \(p.title) gets sorted together and put back from Box 1, so they'll change boxes."] : []) + warning([p])
+        if t.isEmpty { attempt(act) } else { ask = Ask(title: b == nil ? "Sort every box?" : "Sort this box?", text: t.joined(separator: "\n\n"), button: "Sort", act: act) }
     }
     private func go(_ p: PokeBank.Place) { at = p; box = p.isBank ? 0 : p.current; look() }
     private func turn(_ by: Int, _ p: PokeBank.Place) { let low = p.isBank ? 0 : -1, n = p.boxes - low; box = low + (box - low + by + n) % n; look() }
@@ -126,21 +196,59 @@ struct BankView: View {
 }
 
 struct MonTile: View {
+    static let height: CGFloat = 104
     let mon: Mon
+    var picked = false
     private static let colours = [0xFF9D5C, 0x8FE08A, 0xFFD35C, 0x8FD8FF, 0xD5D0E6, 0xFF8FB8, 0xC3B2FF, 0x8DF0C4]
-    static func colour(_ m: Mon) -> Color { Color(hex: colours[(m.species * 5 + m.species / 8) % colours.count]) }
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
+            Picture(species: mon.egg ? 0 : mon.species, shiny: mon.shiny).frame(height: 56)
             Text(mon.title).font(Look.font(15)).lineLimit(1).minimumScaleFactor(0.6)
-            HStack(spacing: 3) {
-                Text("Lv \(mon.level)").font(Look.font(13, .semibold))
-                if mon.gender < 2 { Text(mon.gender == 0 ? "♂" : "♀").font(.system(size: 13, weight: .bold)) }
-                if mon.shiny { Image(systemName: "sparkles").font(.system(size: 12, weight: .bold)) }
-            }
-            if !mon.item.isEmpty { Capsule().fill(Look.ink.opacity(0.7)).frame(width: 18, height: 4) }
+            Text("Lv \(mon.level)\(mon.gender == 0 ? " ♂" : mon.gender == 1 ? " ♀" : "")\(mon.shiny ? " ★" : "")").font(Look.font(13, .medium)).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .foregroundStyle(Look.ink).padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 74).background(Self.colour(mon), in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(mon.title), level \(mon.level)\(mon.shiny ? ", shiny" : "")").accessibilityAddTraits(.isButton)
+        .foregroundStyle(Look.ink).padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: Self.height)
+        .background(Color(hex: Self.colours[(mon.species * 5 + mon.species / 8) % Self.colours.count]), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .topTrailing) { if !mon.item.isEmpty { Circle().fill(Look.ink.opacity(0.7)).frame(width: 8, height: 8).padding(8) } }
+        .overlay { if picked { RoundedRectangle(cornerRadius: 14).fill(Look.ink.opacity(0.45)); RoundedRectangle(cornerRadius: 14).strokeBorder(.white, lineWidth: 3); Image(systemName: "checkmark.circle.fill").font(.system(size: 28, weight: .bold)).foregroundStyle(.white, Look.ink) } }
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(mon.title), level \(mon.level)\(mon.shiny ? ", shiny" : "")").accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Every box in one place: how full each is, and naming the bank's own.
+struct BoxList: View {
+    @ObservedObject var bank: PokeBank
+    let place: PokeBank.Place, now: Int
+    let open: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var naming: Int?
+    @State private var name = ""
+    @State private var problem: String?
+    var body: some View {
+        NavigationStack {
+            let n = bank.counts(place)
+            ScrollViewReader { list in
+                List {
+                    if !place.isBank { row(-1, "\(place.party) of 6") }
+                    ForEach(n.indices, id: \.self) { b in row(b, n[b] == 0 ? "Empty" : "\(n[b]) of \(place.slots)").id(b) }
+                }
+                .onAppear { list.scrollTo(now, anchor: .center) }
+            }
+            .navigationTitle(place.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .alert("Name this box", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { b in
+                TextField("Box \(b + 1)", text: $name)
+                Button("Save") { do { try bank.rename(b, name) } catch { problem = error.localizedDescription } }
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("Bank", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
+        }
+        .preferredColorScheme(.dark)
+    }
+    private func row(_ b: Int, _ full: String) -> some View {
+        HStack {
+            Button { open(b) } label: { HStack { Text(bank.boxName(place, b)).foregroundStyle(b == now ? Look.lime : .white); Spacer(); Text(full).foregroundStyle(.secondary) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("box-\(b + 1)")
+            if place.isBank { Button { name = bank.boxName(place, b) == "Box \(b + 1)" ? "" : bank.boxName(place, b); naming = b } label: { Image(systemName: "pencil").frame(width: 44, height: 36) }.buttonStyle(.borderless).accessibilityLabel("Name box \(b + 1)") }
+        }
     }
 }
 
@@ -158,7 +266,8 @@ struct MonView: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Pokémon", value: kind)
+                    if !mon.egg { Picture(species: mon.species, shiny: mon.shiny).frame(maxWidth: .infinity).frame(height: 144) }
+                LabeledContent("Pokémon", value: kind)
                     LabeledContent("Level", value: "\(mon.level)")
                     if !mon.nature.isEmpty { LabeledContent("Nature", value: mon.nature); LabeledContent("Ability", value: mon.ability) }
                     if !mon.item.isEmpty { LabeledContent("Holding", value: mon.item) }
@@ -395,11 +504,12 @@ struct DexTile: View {
     let bank: PokeBank
     var body: some View {
         let have = bank.yours[page.id] != nil, was = bank.caught[page.id] != nil
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
+            Picture(species: page.id).frame(height: 56).saturation(have || was ? 1 : 0).opacity(have || was ? 1 : 0.45)
             Text(String(format: "%03d", page.id)).font(Look.font(13, .medium))
             Text(page.name).font(Look.font(15)).lineLimit(1).minimumScaleFactor(0.6)
         }
-        .foregroundStyle(have ? Look.ink : .white).padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 62)
+        .foregroundStyle(have ? Look.ink : .white).padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 104)
         .background(have ? Look.lime : Look.under(bank.practice), in: RoundedRectangle(cornerRadius: 14))
         .overlay { if was && !have { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.lime, lineWidth: 2) } }
         .accessibilityElement(children: .ignore).accessibilityLabel("\(page.name), number \(page.id), \(have ? "you have it" : was ? "caught before" : "missing")").accessibilityAddTraits(.isButton)
@@ -414,13 +524,14 @@ struct DexPageView: View {
         let have = bank.yours[page.id] ?? [], got = bank.caught[page.id] ?? []
         Form {
             Section {
+                Picture(species: page.id).frame(maxWidth: .infinity).frame(height: 144)
                 LabeledContent("Number", value: "\(page.id)")
                 LabeledContent("Type", value: page.types.joined(separator: ", "))
                 LabeledContent("First seen in", value: "Gen \(page.gen)")
                 if have.isEmpty && got.isEmpty { LabeledContent("Status", value: bank.seen.contains(page.id) ? "Seen, not caught" : "Missing") }
             }
             if !have.isEmpty {
-                Section { ForEach(have, id: \.self) { s in Button { show(s) } label: { LabeledContent(s.place.title, value: s.box < 0 ? "Party" : "Box \(s.box + 1)") } } } header: { Text("Where yours are") } footer: { Text("Tap one to open that box.") }
+                Section { ForEach(have, id: \.self) { s in Button { show(s) } label: { LabeledContent(s.place.title, value: bank.boxName(s.place, s.box)) } } } header: { Text("Where yours are") } footer: { Text("Tap one to open that box.") }
             }
             if !got.isEmpty { Section("Caught in") { ForEach(got) { Text($0.title) } } }
             if page.from > 0 { Section("Evolves from") { other(page.from, page.how) } }

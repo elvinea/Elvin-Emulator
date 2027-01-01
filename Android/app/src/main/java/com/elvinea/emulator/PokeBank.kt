@@ -102,12 +102,16 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
         val ticketFor = listOf("Southern Island: Latios or Latias", "Navel Rock: Ho-Oh and Lugia", "Birth Island: Deoxys", "Faraway Island: Mew", "Ilex Forest: Celebi")
         private val MAGIC = "GSB1".toByteArray()
         fun isBank(d: ByteArray) = d.size >= 4 && d.copyOf(4).contentEquals(MAGIC)
+        /** Box names, or null if that isn't a list of them. */
+        fun names(d: ByteArray?): MutableMap<String, String>? = d?.let { runCatching { org.json.JSONObject(String(it)).let { j -> j.keys().asSequence().associateWithTo(mutableMapOf()) { k -> j.getString(k) } } }.getOrNull() }
         fun readable(g: Game) = runCatching { SaveBox(g.save).close() }.isSuccess
         private fun today() = Calendar.getInstance().let { intArrayOf(it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH)) }
     }
     private val dir get() = if (practice) File(folder, "Practice") else folder
     private val file get() = File(dir, "bank.dat")
     private val saves get() = File(dir, "Saves")
+    private val named get() = File(dir, "names.json")
+    private var names = mutableMapOf<String, String>()
     var places: List<Place> = emptyList(); private set
     /** Games whose saves can't be used, and why. */
     var others: List<Pair<Game, String>> = emptyList(); private set
@@ -135,6 +139,7 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
             val x = place(g.save, g.file, g.title, g); if (x != null) p += x else no += g to "Not a Pokémon save the bank can read."
         }
         for (f in saves.listFiles().orEmpty().filter { it.name.endsWith(".sav") }.sortedBy { it.name }) place(f, "save:" + f.name, f.name.dropLast(4), null)?.let { p += it }
+        names = names(runCatching { named.readBytes() }.getOrNull()) ?: mutableMapOf()
         look(p); places = p; others = no
     }
     private fun look(all: List<Place>) {
@@ -189,6 +194,86 @@ class PokeBank(private val c: Context, val practice: Boolean = false) {
         load()
     }
     fun release(box: Int, slot: Int) { drop(box, slot); load() }
+
+    /** One that's been picked up, and where it was. */
+    class Carry(val mon: Mon, val box: Int, val slot: Int)
+    enum class Order(val title: String) { NUMBER("Pokédex number"), NAME("Name"), LEVEL("Level"), GEN("Generation"), TYPE("Type") }
+    fun boxName(p: Place, box: Int) = if (box < 0) "Party" else (if (p.isBank) names["$box"] else null) ?: "Box ${box + 1}"
+    /** Only the bank's own boxes can be named. An empty name puts the number back. */
+    fun rename(box: Int, name: String) {
+        val n = name.trim().take(24); if (n.isEmpty()) names.remove("$box") else names["$box"] = n
+        try { named.writeSafely(org.json.JSONObject(names as Map<*, *>).toString().toByteArray()) } catch (e: IOException) { throw Problem("That couldn't be written. Check the phone has free space.") }
+    }
+    /** How many are in each box. */
+    fun counts(p: Place): List<Int> = if (p.file == null) (0 until p.boxes).map { b -> (0 until PER_BOX).count { held[b * PER_BOX + it] != null } }
+        else try { SaveBox(p.file).use { s -> (0 until p.boxes).map { b -> (0 until p.slots).count { s.get(b, it) != null } } } } catch (e: Problem) { emptyList() }
+    class Check(val go: List<Pair<Carry, ByteArray>>, val changes: List<String>, val stay: List<String>)
+    /** What would happen to these on the way: the ones that can go, what they'd lose or gain, and why any can't. */
+    fun check(l: List<Carry>, to: Place): Check {
+        val go = mutableListOf<Pair<Carry, ByteArray>>(); val changes = mutableListOf<String>(); val stay = mutableListOf<String>()
+        for (c in l) try { val p = plan(c.mon, to); go += c to p.mon; changes += p.notes.map { "${c.mon.title}: $it." } } catch (e: Problem) { stay += "${c.mon.title}: ${e.message}" }
+        return Check(go, changes, stay)
+    }
+    /**
+     * Puts them down from a space onwards, filling free spaces and running on into the next boxes. Any that can't go stay where they were.
+     * Everything's worked out before anything is written. Returns how many moved.
+     */
+    fun arrange(l: List<Carry>, from: Place, to: Place, box: Int, slot: Int = 0): Int {
+        val same = from == to; val go = if (same) l.map { it to it.mon.data } else check(l, to).go
+        if (go.isEmpty() || box < 0) return 0
+        val source = from.file?.let(::SaveBox); var there: SaveBox? = null
+        try {
+            val store = held.copyOf()
+            // Last place first, because Game Boy boxes close up when one's taken out
+            for (c in go.map { it.first }.sortedWith(compareBy({ it.box }, { -it.slot }))) {
+                val i = c.box * PER_BOX + c.slot
+                if ((if (source != null) source.get(c.box, c.slot) else store[i])?.contentEquals(c.mon.data) != true) throw Problem("That box has changed since. Go back and open the bank again.")
+                if (source == null) store[i] = null
+                else if (!source.take(c.box, c.slot)) throw Problem(if (c.box < 0) "The party needs at least one that can battle, so they can't all go." else "${c.mon.title} couldn't be taken out.")
+            }
+            val t = if (same) source else to.file?.let(::SaveBox).also { there = it }
+            var b = box; var s = slot; var seen = 0
+            for ((_, m) in go) {
+                var done = false
+                while (!done) {
+                    if (t != null && to.gen <= 2) done = t.put(b, m) >= 0
+                    while (!done && (to.isBank || to.gen > 2) && s < to.slots) {
+                        if (t != null) done = t.put(b, m, s) >= 0 else if (store[b * PER_BOX + s] == null) { store[b * PER_BOX + s] = m; done = true }
+                        s++
+                    }
+                    if (!done) { b = (b + 1) % to.boxes; s = 0; if (++seen > to.boxes) throw Problem("There isn't enough room in ${to.title}, so nothing was moved.") }
+                }
+            }
+            // Where they're going is written first
+            if (t != null) { to.game?.let(Vault::keep); t.save(); to.game?.let(Vault::forget) }
+            if (from.isBank || to.isBank) { held = store; keep() }
+            if (source != null && !same) { from.game?.let(Vault::keep); source.save(); from.game?.let(Vault::forget) }
+            return go.size
+        } finally { source?.close(); there?.close(); load() }
+    }
+    /** One box, or every box run together from the first. Eggs go last. */
+    fun sort(p: Place, box: Int?, by: Order) {
+        val range = if (box != null) box..box else 0 until p.boxes
+        val s = p.file?.let(::SaveBox)
+        try {
+            val all = range.flatMap { b -> (0 until p.slots).mapNotNull { i -> (if (s != null) s.get(b, i) else held[b * PER_BOX + i])?.let(::Mon) } }
+            if (all.isEmpty()) return
+            val words: (Mon) -> String = { m -> when (by) { Order.NAME -> m.name.lowercase(); Order.TYPE -> if (m.species in 1..649) DexPage.at(m.species).types.first() else ""; else -> "" } }
+            val n: (Mon) -> Int = { m -> when (by) { Order.LEVEL -> -m.level; Order.GEN -> m.gen * 1000 + m.species; else -> m.species } }
+            val sorted = all.sortedWith(compareBy({ it.egg }, words, n, { it.species }, { -it.level })).map { it.data }
+            if (s != null) {
+                for (b in range) for (i in p.slots - 1 downTo 0) s.take(b, i)
+                var b = range.first
+                for (m in sorted) while (s.put(b, m) < 0) if (++b > range.last) throw Problem("Something didn't add up, so nothing was changed.")
+                p.game?.let(Vault::keep); s.save(); p.game?.let(Vault::forget)
+            } else {
+                val first = range.first * PER_BOX
+                for (i in first until (range.last + 1) * PER_BOX) held[i] = sorted.getOrNull(i - first)
+                keep()
+            }
+        } finally { s?.close(); load() }
+    }
+    fun release(l: List<Carry>) { for (c in l) held[c.box * PER_BOX + c.slot] = null; try { keep() } finally { load() } }
     /** A Wonder Card, or one Pokémon's file. Goes into the bank. */
     fun add(d: ByteArray): Mon {
         val (y, mo, day) = today(); val r = Native.bankFile(d, (System.nanoTime() and 0x7FFFFFFF).toInt(), y, mo, day)

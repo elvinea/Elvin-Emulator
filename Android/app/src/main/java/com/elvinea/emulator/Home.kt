@@ -265,6 +265,7 @@ private fun SettingsPage(back: () -> Unit) {
                 ListItem({ Text("Version") }, trailingContent = { Text(LocalContext.current.let { it.packageManager.getPackageInfo(it.packageName, 0).versionName ?: "" }) })
                 TextButton({ web.openUri("https://github.com/mgba-emu/mgba") }, Modifier.padding(horizontal = 4.dp)) { Text("mGBA 0.10.5 by Jeffrey Pfau (MPL 2.0)") }
                 TextButton({ web.openUri("https://github.com/melonDS-emu/melonDS") }, Modifier.padding(horizontal = 4.dp)) { Text("melonDS 1.1 by Arisotura and team (GPL 3)") }
+                TextButton({ web.openUri("https://github.com/PokeAPI/sprites") }, Modifier.padding(horizontal = 4.dp)) { Text("Pokémon pictures downloaded from PokeAPI") }
                 TextButton({ web.openUri("https://github.com/kwsch/PKHeX") }, Modifier.padding(horizontal = 4.dp)) { Text("Pokémon save formats from PKHeX (GPL 3)") }
                 TextButton({ web.openUri("https://github.com/elvinea/Elvin-Emulator") }, Modifier.padding(horizontal = 4.dp)) { Text("This app's source code (GPL 3)") }
                 TextButton({ web.openUri("https://fonts.google.com/specimen/Chakra+Petch") }, Modifier.padding(horizontal = 4.dp)) { Text("Lettering: Chakra Petch by Cadson Demak (OFL)") }

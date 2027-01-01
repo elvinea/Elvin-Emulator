@@ -187,6 +187,14 @@ final class UnitTests: XCTestCase {
         let (p1, _, _) = find("Pikachu", y)!; try b.move(p1, from: at(y), box: -1, slot: 0, to: at(nil)); let (p2, _, _) = find("Squirtle", y)!; XCTAssertThrowsError(try b.move(p2, from: at(y), box: -1, slot: 0, to: at(nil))); XCTAssertNotNil(find("Squirtle", y))
         let zip = try Data(contentsOf: Vault.exportAll(nil)); try b.release(box: 0, slot: 0); XCTAssertEqual(b.count, 1); _ = try Vault.restoreAll(zip); b.load(); XCTAssertEqual(b.count, 2)
         let t = PokeBank(practice: true); XCTAssertEqual(t.places.count, 6)
+        // Picked up together, put down together, sorted, named, and the names come back from a backup
+        func bag(_ k: PokeBank, _ p: PokeBank.Place) -> [PokeBank.Carry] { (0..<p.boxes).flatMap { x in k.mons(p, box: x).enumerated().compactMap { i, m in m.map { .init(mon: $0, box: x, slot: i) } } } }
+        func data(_ l: [PokeBank.Carry]) -> [String] { l.map { $0.mon.data.base64EncodedString() }.sorted() }
+        let plat = try XCTUnwrap(t.places.first { $0.id == "pt" }), store = try XCTUnwrap(t.places.first { $0.isBank }), lot = bag(t, plat); XCTAssertGreaterThan(lot.count, 2)
+        XCTAssertEqual(try t.arrange(lot, from: plat, to: store, box: 2, slot: 28), lot.count); XCTAssertTrue(bag(t, plat).isEmpty); XCTAssertNotNil(t.mons(store, box: 3)[0]); XCTAssertNil(t.mons(store, box: 2)[27])
+        XCTAssertThrowsError(try t.arrange(lot, from: plat, to: store, box: 0)); try t.sort(store, box: nil, by: .number); let order = bag(t, store); XCTAssertEqual(data(order), data(lot)); XCTAssertEqual(order.map(\.mon.species), order.map(\.mon.species).sorted()); XCTAssertEqual(t.counts(store)[0], lot.count)
+        try t.arrange(order, from: store, to: plat, box: 1); XCTAssertEqual(data(bag(t, plat)), data(lot)); XCTAssertEqual(t.count, 0); t.startAgain()
+        try b.rename(4, " Shinies "); XCTAssertEqual(b.boxName(at(nil), 4), "Shinies"); let called = try Data(contentsOf: Vault.exportAll(nil)); try b.rename(4, ""); XCTAssertEqual(b.boxName(at(nil), 4), "Box 5"); _ = try Vault.restoreAll(called); b.load(); XCTAssertEqual(b.boxName(at(nil), 4), "Shinies")
         // A loose save gets its own place, and Crystal can have the GS Ball
         let raw = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "practice-c", withExtension: "sav"))), loose = try XCTUnwrap(b.keep(save: raw, name: "Events.sav")); XCTAssertEqual(loose.title, "Events"); XCTAssertTrue(loose.loose)
         XCTAssertNil(try b.keep(save: Data(count: 32768), name: "x.sav")); XCTAssertEqual(b.ticket(4, loose), 1); try b.give(4, loose); XCTAssertEqual(b.ticket(4, loose), 2); XCTAssertEqual(b.ticket(4, at(e)), 0)
@@ -201,6 +209,10 @@ final class UnitTests: XCTestCase {
         // The Pokédex: Garchomp's in Platinum, and Haunter becomes Gengar by trade
         XCTAssertEqual(DexPage.all.count, 649); XCTAssertEqual(DexPage.at(94).from, 93); XCTAssertEqual(DexPage.at(94).how, "Trade"); XCTAssertEqual(DexPage.at(445).types, ["Dragon", "Ground"]); XCTAssertEqual(DexPage.at(133).to.count, 7)
         XCTAssertEqual(t.yours[445]?.map(\.place.id), ["pt", "b2w2"]); XCTAssertTrue(t.has(445)); XCTAssertFalse(t.has(150)); XCTAssertGreaterThan(t.dexCount, 20)
+    }
+    /// The pictures are where the app looks for them. Nothing's kept.
+    func testPictures() async throws {
+        for n in ["1.png", "649.png", "shiny/445.png"] { let (d, r) = try await URLSession.shared.data(from: XCTUnwrap(URL(string: Sprites.base + n))); XCTAssertEqual((r as? HTTPURLResponse)?.statusCode, 200); XCTAssertNotNil(UIImage(data: d)) }
     }
     private static func fake(_ p: PokeBank.Place, _ kind: Int) -> PokeBank.Place { .init(id: "x", title: "x", url: p.url, game: nil, kind: kind, boxes: 1, slots: 30, party: 0, trainer: "", current: 0) }
     /// An invite, end to end, on one machine.

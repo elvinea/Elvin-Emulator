@@ -247,6 +247,16 @@ class AppTest {
         assertEquals(1, b.ticket(4, loose)); b.give(4, loose); assertEquals(2, b.ticket(4, loose)); assertEquals(0, b.ticket(4, at(e)))
         val all = Vault.zip(null); b.remove(loose); assertFalse(loose in b.places); Vault.restoreAll(all); b.load(); assertTrue(loose in b.places); assertEquals(2, b.ticket(4, loose))
         val t = PokeBank(c, true); assertEquals(6, t.places.size)
+        // Picked up together, put down together, sorted, named, and the names come back from a backup
+        fun bag(k: PokeBank, p: PokeBank.Place) = (0 until p.boxes).flatMap { x -> k.mons(p, x).mapIndexedNotNull { i, m -> m?.let { PokeBank.Carry(it, x, i) } } }
+        fun data(l: List<PokeBank.Carry>) = l.map { it.mon.data.joinToString() }.sorted()
+        val plat = t.places.first { it.id == "pt" }; val store = t.places.first { it.isBank }; val lot = bag(t, plat); assertTrue(lot.size > 2)
+        assertEquals(lot.size, t.arrange(lot, plat, store, 2, 28)); assertTrue(bag(t, plat).isEmpty()); assertNotNull(t.mons(store, 3)[0]); assertNull(t.mons(store, 2)[27])
+        refused { t.arrange(lot, plat, store, 0) }; t.sort(store, null, PokeBank.Order.NUMBER); val order = bag(t, store); assertEquals(data(lot), data(order)); assertEquals(order.map { it.mon.species }.sorted(), order.map { it.mon.species }); assertEquals(lot.size, t.counts(store)[0])
+        t.sort(store, 0, PokeBank.Order.TYPE); val typed = bag(t, store); t.arrange(typed, store, plat, 1); assertEquals(data(lot), data(bag(t, plat))); assertEquals(0, t.count)
+        for (k in listOf("y", "c", "e", "pt", "b2w2")) { val p = t.places.first { it.id == k }; val was = data(bag(t, p)); for (o in PokeBank.Order.entries) { t.sort(p, p.current, o); t.sort(p, null, o); assertEquals("$k $o", was, data(bag(t, p))) } }
+        t.startAgain()
+        b.rename(4, " Shinies "); assertEquals("Shinies", b.boxName(at(null), 4)); assertEquals("Shinies", PokeBank(c).boxName(at(null), 4)); b.rename(4, ""); assertEquals("Box 5", b.boxName(at(null), 4))
         // Mystery Gift: a made-up Platinum card that gives an item, in, seen, full, and out again
         val pt = t.places.first { it.id == "pt" }; assertTrue(GameEvent.all(c).size > 250)
         fun card(id: Int) = ByteArray(0x358).also { d -> d[0] = 3; d[4] = 1; d[0x104] = 0x2B; d[0x105] = 1; d[0x106] = -1; d[0x107] = -1; d[0x14D] = 0x10; d[0x150] = id.toByte(); d[0x152] = 13 }
@@ -347,6 +357,9 @@ class AppTest {
         ui.onNodeWithTag("place-").performClick(); await(hasContentDescription("Clamperl, level 25")); shot("34-bank"); tapDesc("Clamperl, level 25"); await(hasTestTag("evolve")); ui.onNodeWithTag("evolve").performClick(); tap("Evolve"); tap("OK"); await(hasContentDescription("Huntail, level 25"))
         ui.onNodeWithTag("dex").performClick(); await(hasContentDescription("Bulbasaur, number 1, missing")); shot("39-dex"); tap("Caught"); ui.onAllNodes(hasScrollAction()).onLast().performScrollToNode(hasContentDescription("Huntail, number 367, you have it")); tapDesc("Huntail, number 367, you have it"); await(hasText("Trade holding Deep Sea Tooth")); shot("40-dex-one")
         ui.onNode(hasText("Box 1")).performClick(); await(hasContentDescription("Huntail, level 25"))
+        // Picked up, carried to another box, put down, sorted, and the box named
+        tapDesc("Pick up"); tapDesc("Huntail, level 25"); shot("45-bank-carry"); tapDesc("Next box"); tapDesc("Space 6"); await(hasContentDescription("Huntail, level 25")); ui.onAllNodes(hasContentDescription("Space 1")).assertCountEquals(0); tapDesc("Stop picking up")
+        tapDesc("Sort"); await(hasText("Sort every box by")); shot("46-bank-sort"); ui.onNodeWithTag("sort-NAME").performClick(); ui.onNodeWithTag("boxes").performClick(); tapDesc("Name box 2"); ui.onNode(hasSetTextAction()).performTextInput("Trades"); tap("Save"); await(hasText("Trades")); shot("47-bank-boxes"); ui.onNodeWithTag("box-2").performClick(); await(hasContentDescription("Huntail, level 25"))
         tapDesc("Events"); await(hasTestTag("event-list")); shot("35-events"); ui.onNode(hasScrollAction()).performScrollToNode(hasText("Old Sea Map")); tap("Old Sea Map"); tap("OK"); ui.onNodeWithContentDescription("Back").performClick()
         tapDesc("More"); tap("Practise with pretend saves"); await(hasTestTag("place-pt")); ui.onNodeWithTag("place-pt").performScrollTo().performClick(); await(hasContentDescription("Garchomp, level 52")); shot("36-practice"); tapDesc("Garchomp, level 52"); await(hasText("Pokémon")); to("b2w2"); shot("37-practice-where"); tap("Move"); tap("OK")
         // The event list, for real: a card from the gallery into the practice Platinum

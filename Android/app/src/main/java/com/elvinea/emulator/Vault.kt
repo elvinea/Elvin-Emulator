@@ -77,7 +77,7 @@ object Vault {
         val files = mutableListOf<Pair<String, File>>()
         for ((dir, name) in listOf(Folders.saves to "Saves/", Folders.cheats to "Cheats/")) dir.listFiles()?.sorted()?.forEach { if (it.isFile && !it.name.startsWith(".") && it.length() > 0 && (g == null || it.nameWithoutExtension == g.base)) files += name + it.name to it }
         Folders.states.listFiles()?.sorted()?.forEach { d -> if (d.isDirectory && (g == null || d.name == g.base)) d.listFiles()?.sorted()?.forEach { if (!it.name.startsWith(".") && it.length() > 0) files += "States/${d.name}/${it.name}" to it } }
-        if (g == null) { File(PokeBank.folder, "bank.dat").let { if (it.exists()) files += "Bank/bank.dat" to it }; File(PokeBank.folder, "Saves").listFiles().orEmpty().filter { it.name.endsWith(".sav") }.forEach { files += "Bank/Saves/${it.name}" to it } }
+        if (g == null) { File(PokeBank.folder, "bank.dat").let { if (it.exists()) files += "Bank/bank.dat" to it }; File(PokeBank.folder, "names.json").let { if (it.exists()) files += "Bank/names.json" to it }; File(PokeBank.folder, "Saves").listFiles().orEmpty().filter { it.name.endsWith(".sav") }.forEach { files += "Bank/Saves/${it.name}" to it } }
         if (files.isEmpty()) throw Problem("There's no save for this game yet. Save inside the game first.")
         return ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> for ((n, f) in files) { z.putNextEntry(ZipEntry(n)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() } } }.toByteArray()
     }
@@ -95,6 +95,7 @@ object Vault {
             else if (p.size == 2 && p[0] == "Saves" && ext == "sav") Triple(p[1].substringBeforeLast('.'), File(Folders.saves, p[1]), b)
             else if (p.size == 2 && p[0] == "Cheats" && ext == "cheats") Triple(p[1].substringBeforeLast('.'), File(Folders.cheats, p[1]), b)
             else if (n == "Bank/bank.dat" && PokeBank.isBank(b)) Triple("", File(PokeBank.folder, "bank.dat"), b)
+            else if (n == "Bank/names.json" && PokeBank.names(b) != null) Triple("", File(PokeBank.folder, "names.json"), b)
             else if (p.size == 3 && p[0] == "Bank" && p[1] == "Saves" && n.endsWith(".sav")) Triple("", File(PokeBank.folder, "Saves/${p[2]}"), b)
             else if (p.size == 3 && p[0] == "States" && (ext == "state" || ext == "png")) Triple(p[1], File(File(Folders.states, p[1]), p[2]), b)
             else null
