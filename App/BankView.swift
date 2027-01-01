@@ -210,6 +210,7 @@ struct MonTile: View {
         }
         .foregroundStyle(Look.ink).padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: Self.height)
         .background(Color(hex: Self.colours[(mon.species * 5 + mon.species / 8) % Self.colours.count]), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .topLeading) { if !mon.egg { Text(String(format: "%03d", mon.species)).font(Look.font(12)).foregroundStyle(Look.ink).padding(.leading, 7).padding(.top, 5) } }
         .overlay(alignment: .topTrailing) { if !mon.item.isEmpty { Circle().fill(Look.ink.opacity(0.7)).frame(width: 8, height: 8).padding(8) } }
         .overlay { if picked { RoundedRectangle(cornerRadius: 14).fill(Look.ink.opacity(0.45)); RoundedRectangle(cornerRadius: 14).strokeBorder(.white, lineWidth: 3); Image(systemName: "checkmark.circle.fill").font(.system(size: 28, weight: .bold)).foregroundStyle(.white, Look.ink) } }
         .accessibilityElement(children: .ignore).accessibilityLabel("\(mon.title), level \(mon.level)\(mon.shiny ? ", shiny" : "")").accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)

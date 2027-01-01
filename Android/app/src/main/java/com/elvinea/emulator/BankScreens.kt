@@ -210,6 +210,7 @@ private fun MonTile(m: Mon, picked: Boolean, hold: () -> Unit, open: () -> Unit)
         Text(m.title, style = Look.text(if (m.title.length > 8) 13 else 15, color = Look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("Lv ${m.level}" + (if (m.gender == 0) " ♂" else if (m.gender == 1) " ♀" else "") + if (m.shiny) " ★" else "", style = Look.text(13, FontWeight.SemiBold, Look.ink), maxLines = 1)
     }
+    if (!m.egg) Text("%03d".format(m.species), Modifier.align(Alignment.TopStart).padding(7.dp, 4.dp), style = Look.text(12, color = Look.ink))
     if (m.item.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(8.dp).clip(RoundedCornerShape(4.dp)).background(Look.ink.copy(alpha = 0.7f)))
     if (picked) Box(Modifier.fillMaxSize().background(Look.ink.copy(alpha = 0.45f)).border(3.dp, Color.White, RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Icons.Default.CheckCircle, null, Modifier.size(30.dp), tint = Color.White) }
 }
