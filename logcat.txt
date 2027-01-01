@@ -1,0 +1,8 @@
+01-01 08:38:07.012  4428  4428 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+01-01 08:38:07.049  4428  4428 I AndroidRuntime: Using default boot image
+01-01 08:38:07.051  4428  4428 I AndroidRuntime: Leaving lock profiling enabled
+01-01 08:38:07.550  4428  4428 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+01-01 08:38:14.501  4476  4542 I System.out: FRAMES DS in 4s: 234 speed 93
+01-01 08:38:23.803  4476  4762 I System.out: FRAMES linked: 267 269
+01-01 08:38:32.471  4476  5135 I System.out: FRAMES in 2s: 121
+01-01 08:40:50.142  4428  4428 I AndroidRuntime: VM exiting with result code 0.

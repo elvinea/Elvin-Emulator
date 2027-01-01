@@ -1,0 +1,8 @@
+
+com.elvinea.emulator.AppTest:.................
+
+Time: 160.045
+
+OK (18 tests)
+
+
