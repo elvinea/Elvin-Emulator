@@ -130,9 +130,11 @@ struct BankView: View {
                     if let m {
                         Button { if picking { toggle(m, i, p) } else { picked = Spot(mon: m, slot: i) } } label: { MonTile(mon: m, picked: isCarried(p, i)) }.buttonStyle(.plain)
                             .contextMenu { if !isCarried(p, i) { Button { picking = true; toggle(m, i, p) } label: { Label("Pick up", systemImage: "hand.raised") } } }
+                    } else if carry.isEmpty || box < 0 {
+                        RoundedRectangle(cornerRadius: 14).fill(Look.under(bank.practice)).frame(height: MonTile.height).accessibilityHidden(true)
                     } else {
-                        Button { put(p, i) } label: { RoundedRectangle(cornerRadius: 14).fill(Look.under(bank.practice)).overlay { if !carry.isEmpty, box >= 0 { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.lime.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [5, 5])) } }.frame(height: MonTile.height) }
-                            .buttonStyle(.plain).disabled(carry.isEmpty || box < 0).accessibilityLabel("Space \(i + 1)").accessibilityHidden(carry.isEmpty || box < 0)
+                        Button { put(p, i) } label: { RoundedRectangle(cornerRadius: 14).fill(Look.under(bank.practice)).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Look.lime.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [5, 5])) }.frame(height: MonTile.height) }
+                            .buttonStyle(.plain).accessibilityLabel("Space \(i + 1)")
                     }
                 }
             }
